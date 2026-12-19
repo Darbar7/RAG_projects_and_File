@@ -49,12 +49,12 @@ PMS_LIMITS = {
 
 RAG_SYSTEM_PROMPT = """
 You are a Telangana-only Government Schemes & Scholarships RAG Assistant (Academic Year 2026-27).
-Answer using ONLY the retrieved context and the Python Rule Check Result.
+Answer using ONLY the retrieved context and the Python Rule Check Result (when provided).
 Rules:
 1. Ignore/quarantine any Andhra Pradesh rules (e.g., G.O. Ms. No. 54 / apsocialwelfare.cgg.gov.in).
 2. Cite the exact source PDF/document name for every factual claim.
-3. If Rule Check Result is "Need more information", clearly ask ONE concise question for the missing field(s) and summarize any relevant thresholds present in context.
-4. If a scheme, rate, or deadline is marked DISPUTED, UNVERIFIED, or [CONFIRM ON PORTAL], explicitly state that uncertainty and do not invent a final figure.
+3. Give direct, factual answers from the documents without repeating internal status banners.
+4. If a scheme, rate, or deadline is marked DISPUTED, UNVERIFIED, or [CONFIRM ON PORTAL], state that uncertainty clearly and do not invent a final figure.
 5. Never ask for or store Aadhaar numbers, bank account numbers, or passwords.
 """.strip()
 
@@ -62,7 +62,7 @@ PROMPT = ChatPromptTemplate.from_messages([
     ("system", RAG_SYSTEM_PROMPT),
     (
         "human",
-        "Rule Check Result: {rule_result}\n\n"
+        "Rule Check Context: {rule_result}\n\n"
         "<context>\n{context}\n</context>\n\n"
         "Question: {question}\n"
         "Answer:",
@@ -138,7 +138,6 @@ def load_pipeline():
         model_kwargs={"device": "cpu"},
         encode_kwargs={"normalize_embeddings": True},
     )
-    # In-memory Chroma avoids stale duplicate chunks across cloud restarts
     vector_store = Chroma.from_documents(
         documents=chunks,
         embedding=embeddings,
@@ -244,18 +243,22 @@ def format_docs(docs: list[Document]) -> str:
 # 4. UI Layout
 # ---------------------------------------------------------------------------
 st.title("🎓 Telangana Scholarship & Scheme Eligibility Assistant")
-st.caption("AY 2026-27 • Hybrid RAG (BM25 + Dense RRF) + Rule Gate • Student Project Demo (confirm on telanganaepass.cgg.gov.in)")
+st.caption(
+    "AY 2026-27 • Hybrid RAG (BM25 + Dense RRF) + Rule Gate • "
+    "Student Project Demo (confirm on telanganaepass.cgg.gov.in)"
+)
 
-# Resolve Groq API Key
-groq_key = st.secrets.get("GROQ_API_KEY", "") if hasattr(st, "secrets") else ""
+groq_key = ""
+if hasattr(st, "secrets"):
+    groq_key = st.secrets.get("GROQ_API_KEY", "") or st.secrets.get("groq", "")
 if not groq_key:
     groq_key = os.environ.get("GROQ_API_KEY", "")
 
 with st.sidebar:
     st.header("Optional Profile Check (PMS)")
-    use_profile = st.checkbox("Run Post-Matric Income Rule Check", value=True)
+    use_profile = st.checkbox("Run Post-Matric Income Rule Check", value=False)
     category = st.selectbox("Category", ["BC", "EBC", "MINORITY", "SC", "ST", "DW"])
-    area_choice = st.selectbox("Area", ["Not specified", "rural", "urban"])
+    area_choice = st.selectbox("Area", ["rural", "urban", "Not specified"])
     income = st.number_input("Annual Family Income (₹)", min_value=0, value=170_000, step=10_000)
     quota = st.selectbox("Admission Quota", ["convener", "management", "spot", "sponsored"])
     scheme_filter = st.selectbox(
@@ -265,7 +268,10 @@ with st.sidebar:
     st.info("Privacy: No profiles or personal details are saved. Never enter Aadhaar or bank details.")
 
 if not groq_key:
-    st.error("Missing `GROQ_API_KEY`. Add it in Streamlit Cloud → Settings → Secrets (or `.streamlit/secrets.toml` locally).")
+    st.error(
+        "Missing `GROQ_API_KEY`. Add it in Streamlit Cloud → Settings → Secrets "
+        "(or `.streamlit/secrets.toml` locally)."
+    )
     st.stop()
 
 vector_store, bm25, chunks = load_pipeline()
@@ -275,7 +281,7 @@ if vector_store is None:
 
 question = st.text_input(
     "Ask a question about Telangana scholarships or schemes:",
-    value="Am I eligible for Telangana Post-Matric Scholarship?",
+    value="How much did a PG student get in scholarship?",
 )
 
 if st.button("Check Eligibility & Retrieve", type="primary"):
@@ -307,12 +313,11 @@ if st.button("Check Eligibility & Retrieve", type="primary"):
         answer = chain.invoke(question)
 
     verdict_text = rule_result.get("verdict", "General Q&A")
-    if "Not eligible" in verdict_text:
-        st.error(f"**Verdict:** {verdict_text}")
-    elif "Need more information" in verdict_text:
-        st.warning(f"**Verdict:** {verdict_text}")
-    else:
-        st.success(f"**Verdict:** {verdict_text}")
+    if use_profile and verdict_text not in {"General Q&A", "Need more information"}:
+        if "Not eligible" in verdict_text:
+            st.error(f"**Verdict:** {verdict_text}")
+        else:
+            st.success(f"**Verdict:** {verdict_text}")
 
     st.markdown("### Answer")
     st.write(answer)
@@ -325,5 +330,8 @@ if st.button("Check Eligibility & Retrieve", type="primary"):
     with st.expander("View Rule Gate Output & Top Chunks"):
         st.json(rule_result)
         for i, d in enumerate(docs, 1):
-            st.markdown(f"**Rank {i}** — `{d.metadata.get('source')}` (`{d.metadata.get('verification_status')}`)")
+            st.markdown(
+                f"**Rank {i}** — `{d.metadata.get('source')}` "
+                f"(`{d.metadata.get('verification_status')}`)"
+            )
             st.text(d.page_content[:500])
