@@ -13,3 +13,6 @@ rank-bm25
 transformers
 sentencepiece
 torch
+transformers
+torch
+sentencepiece
