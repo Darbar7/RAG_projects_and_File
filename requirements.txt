@@ -10,3 +10,6 @@ sentence-transformers
 chromadb
 pymupdf
 rank-bm25
+transformers
+sentencepiece
+torch

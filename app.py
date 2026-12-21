@@ -15,11 +15,73 @@ from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from rank_bm25 import BM25Okapi
 
+# NLLB-200 language codes (same model family used in the Colab notebook).
+LANGUAGE_CODES = {
+    "English": "eng_Latn",
+    "తెలుగు (Telugu)": "tel_Telu",
+    "हिन्दी (Hindi)": "hin_Deva",
+}
+
+UI_TEXT = {
+    "English": {
+        "controls": "⚙️ Assistant Controls", "scope": "Corpus Scope", "chunks": "Retrieved Chunks (k)",
+        "eligibility": "🧾 Optional Eligibility Check", "gate": "Enable Post-Matric Rule Gate",
+        "category": "Category", "area": "Area", "income": "Annual Family Income (₹)", "quota": "Admission Quota",
+        "quick": "Quick Questions", "ask": "Ask anything about Telangana scholarships or welfare schemes:",
+        "search": "🔎 Search & Generate Answer", "answer": "💡 Answer", "sources": "📚 Cited Sources",
+        "debug": "🔍 Retrieved Chunks", "spinner": "Searching Telangana documents and generating your answer...",
+        "privacy": "🔒 **Privacy First:** Queries and optional profile checks run in memory only. Never enter Aadhaar numbers, bank account details, or passwords.",
+        "source_used": "**Sources used:**", "rule": "**Eligibility Rule Check:**",
+    },
+    "తెలుగు (Telugu)": {
+        "controls": "⚙️ సహాయక నియంత్రణలు", "scope": "పత్రాల పరిధి", "chunks": "తిరిగి పొందే భాగాలు (k)",
+        "eligibility": "🧾 ఐచ్ఛిక అర్హత తనిఖీ", "gate": "పోస్ట్-మెట్రిక్ నియమ తనిఖీని ప్రారంభించండి",
+        "category": "వర్గం", "area": "ప్రాంతం", "income": "వార్షిక కుటుంబ ఆదాయం (₹)", "quota": "ప్రవేశ కోటా",
+        "quick": "త్వరిత ప్రశ్నలు", "ask": "తెలంగాణ స్కాలర్‌షిప్‌లు లేదా సంక్షేమ పథకాల గురించి అడగండి:",
+        "search": "🔎 సమాధానం వెతికి రూపొందించండి", "answer": "💡 సమాధానం", "sources": "📚 ఆధార పత్రాలు",
+        "debug": "🔍 తిరిగి పొందిన భాగాలు", "spinner": "తెలంగాణ పత్రాలను వెతికి సమాధానం రూపొందిస్తోంది...",
+        "privacy": "🔒 **గోప్యత ముఖ్యం:** ప్రశ్నలు మరియు ఐచ్ఛిక వివరాలు మెమరీలో మాత్రమే ప్రాసెస్ అవుతాయి. ఆధార్, బ్యాంక్ ఖాతా వివరాలు లేదా పాస్‌వర్డ్‌లను నమోదు చేయవద్దు.",
+        "source_used": "**ఉపయోగించిన ఆధారాలు:**", "rule": "**అర్హత నియమ తనిఖీ:**",
+    },
+    "हिन्दी (Hindi)": {
+        "controls": "⚙️ सहायक नियंत्रण", "scope": "दस्तावेज़ का दायरा", "chunks": "प्राप्त अंश (k)",
+        "eligibility": "🧾 वैकल्पिक पात्रता जाँच", "gate": "पोस्ट-मैट्रिक नियम जाँच चालू करें",
+        "category": "श्रेणी", "area": "क्षेत्र", "income": "वार्षिक पारिवारिक आय (₹)", "quota": "प्रवेश कोटा",
+        "quick": "त्वरित प्रश्न", "ask": "तेलंगाना छात्रवृत्ति या कल्याण योजनाओं के बारे में पूछें:",
+        "search": "🔎 खोजें और उत्तर बनाएँ", "answer": "💡 उत्तर", "sources": "📚 उद्धृत स्रोत",
+        "debug": "🔍 प्राप्त अंश", "spinner": "तेलंगाना दस्तावेज़ खोजे जा रहे हैं और उत्तर बनाया जा रहा है...",
+        "privacy": "🔒 **गोपनीयता पहले:** प्रश्न और वैकल्पिक प्रोफ़ाइल जाँच केवल मेमोरी में संसाधित होती हैं। आधार, बैंक खाता विवरण या पासवर्ड दर्ज न करें।",
+        "source_used": "**उपयोग किए गए स्रोत:**", "rule": "**पात्रता नियम जाँच:**",
+    },
+}
+
+@st.cache_resource(show_spinner=False)
+def get_translator():
+    """Load NLLB-200 once; requires torch, transformers and sentencepiece."""
+    import torch
+    from transformers import pipeline
+    model_name = "facebook/nllb-200-distilled-600M"
+    device = 0 if torch.cuda.is_available() else -1
+    return pipeline("translation", model=model_name, tokenizer=model_name, device=device)
+
+
+def translate_text(text: str, source_language: str, target_language: str) -> str:
+    if not text or source_language == target_language:
+        return text
+    translator = get_translator()
+    result = translator(
+        text,
+        src_lang=LANGUAGE_CODES[source_language],
+        tgt_lang=LANGUAGE_CODES[target_language],
+        max_length=1024,
+    )
+    return result[0]["translation_text"]
+
 # ---------------------------------------------------------------------------
 # 1. Page Config & Custom UI Styling
 # ---------------------------------------------------------------------------
 st.set_page_config(
-    page_title="TS Scholarship & Scheme AI",
+    page_title="Telangana Schemes & Scholarships | English • తెలుగు • हिन्दी",
     page_icon="🎓",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -134,6 +196,22 @@ st.markdown(
         margin-top: 2.5rem;
         padding-top: 1rem;
         border-top: 1px solid rgba(148, 163, 184, 0.14);
+    }
+
+    /* Subtle project watermark */
+    .project-watermark {
+        position: fixed;
+        right: 18px;
+        bottom: 12px;
+        z-index: 999;
+        color: #94a3b8;
+        opacity: 0.62;
+        font-size: 0.76rem;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        pointer-events: none;
+        user-select: none;
+        text-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
     }
 
     /* Primary Button Polish */
@@ -402,50 +480,61 @@ vector_store, bm25, chunks, doc_count, quarantined_count = load_pipeline()
 # 5. Sidebar Controls
 # ---------------------------------------------------------------------------
 with st.sidebar:
-    st.markdown("## ⚙️ Assistant Controls")
+    # Dedicated language section: users can choose English, Hindi, or Telugu.
+    st.markdown("### 🌐 Language Selection / भाषा चयन / భాష ఎంపిక")
+    language_options = ["English", "हिन्दी (Hindi)", "తెలుగు (Telugu)"]
+    selected_language = st.radio(
+        "Choose your language",
+        options=language_options,
+        index=0,
+        key="selected_language",
+    )
+    labels = UI_TEXT[selected_language]
+    st.divider()
+    st.markdown(f"## {labels['controls']}")
     scheme_filter = st.selectbox(
-        "Corpus Scope",
+        labels["scope"],
         ["student_scholarship", "general_welfare", "All Telangana"],
         help="Filter retrieval to scholarships, general welfare guides, or all Telangana documents.",
     )
-    top_k = st.slider("Retrieved Chunks (k)", min_value=2, max_value=8, value=4)
+    top_k = st.slider(labels["chunks"], min_value=2, max_value=8, value=4)
 
     st.divider()
-    st.markdown("### 🧾 Optional Eligibility Check")
-    use_profile = st.toggle("Enable Post-Matric Rule Gate", value=False)
-    category = st.selectbox("Category", ["BC", "EBC", "MINORITY", "SC", "ST", "DW"], disabled=not use_profile)
-    area_choice = st.selectbox("Area", ["rural", "urban", "Not specified"], disabled=not use_profile)
+    st.markdown(f"### {labels['eligibility']}")
+    use_profile = st.toggle(labels["gate"], value=False)
+    category = st.selectbox(labels["category"], ["BC", "EBC", "MINORITY", "SC", "ST", "DW"], disabled=not use_profile)
+    area_choice = st.selectbox(labels["area"], ["rural", "urban", "Not specified"], disabled=not use_profile)
     income = st.number_input(
-        "Annual Family Income (₹)",
+        labels["income"],
         min_value=0,
         value=170_000,
         step=10_000,
         disabled=not use_profile,
     )
     quota = st.selectbox(
-        "Admission Quota",
+        labels["quota"],
         ["convener", "management", "spot", "sponsored"],
         disabled=not use_profile,
     )
 
     st.divider()
-    st.caption(
-        "🔒 **Privacy First:** Queries and optional profile checks run in memory only. "
-        "Never enter Aadhaar numbers, bank account details, or passwords."
-    )
+    st.caption(labels["privacy"])
 
 # ---------------------------------------------------------------------------
 # 6. Hero Header & KPI Strip
 # ---------------------------------------------------------------------------
+hero_titles = {
+    "English": ("🎓 Telangana Government Schemes & Scholarship Assistant", "Ask any questions in English, తెలుగు, or हिन्दी and get accurate, source-cited answers about Telangana scholarships and government welfare schemes."),
+    "తెలుగు (Telugu)": ("🎓 తెలంగాణ ప్రభుత్వ పథకాలు & స్కాలర్‌షిప్‌ల సహాయకుడు", "తెలుగు, హిందీ లేదా ఇంగ్లీష్‌లో ఏవైనా ప్రశ్నలు అడిగి, తెలంగాణ స్కాలర్‌షిప్‌లు మరియు ప్రభుత్వ సంక్షేమ పథకాల గురించి ఆధారాలతో కూడిన సమాధానాలను పొందండి."),
+    "हिन्दी (Hindi)": ("🎓 तेलंगाना सरकारी योजनाएँ और छात्रवृत्ति सहायक", "अंग्रेज़ी, తెలుగు या हिंदी में कोई भी सवाल पूछें और तेलंगाना की छात्रवृत्तियों तथा सरकारी कल्याण योजनाओं पर स्रोतों सहित सटीक जवाब पाएँ।"),
+}
+hero_title, hero_subtitle = hero_titles[selected_language]
 st.markdown(
-    """
+    f"""
     <div class="hero-card">
-        <div class="hero-badge">TELANGANA STATE • AY 2026–27 • HYBRID RAG</div>
-        <h1 class="hero-title">🎓 Telangana Scholarship & Scheme Assistant</h1>
-        <p class="hero-subtitle">
-            Cited answers over Telangana ePASS scholarships, Shaadi Mubarak, Gruha Jyothi, and welfare guides —
-            powered by BM25 + Dense Vector RRF retrieval and an optional deterministic rule gate.
-        </p>
+        <div class="hero-badge">TELANGANA STATE • AY 2026–27 • MULTILINGUAL HYBRID RAG</div>
+        <h1 class="hero-title">{hero_title}</h1>
+        <p class="hero-subtitle">{hero_subtitle}</p>
     </div>
     """,
     unsafe_allow_html=True,
@@ -491,7 +580,7 @@ if vector_store is None:
 if "query_text" not in st.session_state:
     st.session_state.query_text = "How much did a PG student get in scholarship?"
 
-st.markdown("#### Quick Questions")
+st.markdown(f"#### {labels['quick']}")
 q_cols = st.columns(4)
 starters = [
     ("🎓 PG Scholarship", "How much did a PG student get in scholarship?"),
@@ -504,12 +593,12 @@ for col, (label, text) in zip(q_cols, starters):
         st.session_state.query_text = text
 
 question = st.text_input(
-    "Ask anything about Telangana scholarships or welfare schemes:",
+    labels["ask"],
     key="query_text",
     placeholder="e.g., What are the MTF rates for Group I hostel students?",
 )
 
-run_clicked = st.button("🔎 Search & Generate Answer", type="primary")
+run_clicked = st.button(labels["search"], type="primary")
 
 # ---------------------------------------------------------------------------
 # 8. Execute RAG Pipeline & Render Results
@@ -526,21 +615,34 @@ if run_clicked and question.strip():
 
     s_type = None if scheme_filter == "All Telangana" else scheme_filter
     rule_result = check_pms_eligibility(profile)
-    docs = hybrid_retrieve(question, vector_store, bm25, chunks, k=top_k, scheme_type=s_type)
 
-    with st.spinner("Searching Telangana corpus and generating cited answer..."):
-        llm = get_llm(groq_key)
-        chain = (
-            {
-                "context": lambda _: format_docs(docs),
-                "rule_result": lambda _: str(rule_result),
-                "question": RunnablePassthrough(),
-            }
-            | PROMPT
-            | llm
-            | StrOutputParser()
+    try:
+        # The source documents and retrieval index are English, so translate the query first.
+        english_question = translate_text(question, selected_language, "English")
+        docs = hybrid_retrieve(english_question, vector_store, bm25, chunks, k=top_k, scheme_type=s_type)
+
+        with st.spinner(labels["spinner"]):
+            llm = get_llm(groq_key)
+            chain = (
+                {
+                    "context": lambda _: format_docs(docs),
+                    "rule_result": lambda _: str(rule_result),
+                    "question": RunnablePassthrough(),
+                }
+                | PROMPT
+                | llm
+                | StrOutputParser()
+            )
+            answer_english = chain.invoke(english_question)
+
+        # Return the generated answer in the language selected by the user.
+        answer = translate_text(answer_english, "English", selected_language)
+    except Exception as exc:
+        st.error(
+            "Translation or answer generation failed. Check the translation dependencies and retry. "
+            f"Details: {exc}"
         )
-        answer = chain.invoke(question)
+        st.stop()
 
     # Show verdict ONLY when the user explicitly turned on the rule gate
     verdict_text = rule_result.get("verdict", "General Q&A")
@@ -550,13 +652,13 @@ if run_clicked and question.strip():
         else:
             st.success(f"**Eligibility Rule Check:** {verdict_text} (Limit: ₹{rule_result.get('limit', 0):,})")
 
-    tab_ans, tab_src, tab_debug = st.tabs(["💡 Answer", "📚 Cited Sources", "🔍 Retrieved Chunks"])
+    tab_ans, tab_src, tab_debug = st.tabs([labels["answer"], labels["sources"], labels["debug"]])
 
     with tab_ans:
-        st.markdown(f'<div class="answer-card">{answer}</div>', unsafe_allow_html=True)
+        st.markdown(answer)
         unique_sources = sorted({d.metadata.get("source", "unknown") for d in docs})
         pills = "".join(f'<span class="source-pill">📄 {s}</span>' for s in unique_sources)
-        st.markdown(f"**Sources used:**<br>{pills}", unsafe_allow_html=True)
+        st.markdown(f"{labels['source_used']}<br>{pills}", unsafe_allow_html=True)
 
     with tab_src:
         seen = set()
@@ -587,5 +689,10 @@ st.markdown(
     'Telangana Scholarship & Welfare Scheme RAG Assistant • Built with LangChain, Chroma, BM25 & Groq • '
     'Always verify final eligibility and deadlines on <strong>telanganaepass.cgg.gov.in</strong>.'
     '</div>',
+    unsafe_allow_html=True,
+)
+
+st.markdown(
+    '<div class="project-watermark">Project done ~ Darbar.N</div>',
     unsafe_allow_html=True,
 )
