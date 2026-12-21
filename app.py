@@ -15,13 +15,6 @@ from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from rank_bm25 import BM25Okapi
 
-# NLLB-200 language codes (same model family used in the Colab notebook).
-LANGUAGE_CODES = {
-    "English": "eng_Latn",
-    "తెలుగు (Telugu)": "tel_Telu",
-    "हिन्दी (Hindi)": "hin_Deva",
-}
-
 UI_TEXT = {
     "English": {
         "controls": "⚙️ Assistant Controls", "scope": "Corpus Scope", "chunks": "Retrieved Chunks (k)",
@@ -54,55 +47,6 @@ UI_TEXT = {
         "source_used": "**उपयोग किए गए स्रोत:**", "rule": "**पात्रता नियम जाँच:**",
     },
 }
-
-@st.cache_resource(show_spinner=False)
-def get_translator():
-    """Load NLLB-200 once using model classes (no deprecated translation pipeline)."""
-    import torch
-    from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
-
-    model_name = "facebook/nllb-200-distilled-600M"
-    tokenizer = AutoTokenizer.from_pretrained(model_name)
-    model = AutoModelForSeq2SeqLM.from_pretrained(model_name)
-
-    # Streamlit Cloud commonly runs on CPU; use GPU automatically when available.
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model.to(device)
-    model.eval()
-    return tokenizer, model, device
-
-
-def translate_text(text: str, source_language: str, target_language: str) -> str:
-    """Translate between English, Telugu and Hindi with NLLB-200."""
-    if not text or source_language == target_language:
-        return text
-
-    import torch
-
-    tokenizer, model, device = get_translator()
-    source_code = LANGUAGE_CODES[source_language]
-    target_code = LANGUAGE_CODES[target_language]
-
-    tokenizer.src_lang = source_code
-    inputs = tokenizer(
-        text,
-        return_tensors="pt",
-        truncation=True,
-        max_length=1024,
-    )
-    inputs = {key: value.to(device) for key, value in inputs.items()}
-    target_token_id = tokenizer.convert_tokens_to_ids(target_code)
-
-    with torch.inference_mode():
-        generated_tokens = model.generate(
-            **inputs,
-            forced_bos_token_id=target_token_id,
-            max_new_tokens=512,
-            num_beams=4,
-        )
-
-    return tokenizer.batch_decode(generated_tokens, skip_special_tokens=True)[0].strip()
-
 # ---------------------------------------------------------------------------
 # 1. Page Config & Custom UI Styling
 # ---------------------------------------------------------------------------
@@ -262,8 +206,8 @@ st.markdown(
 # 2. Constants & System Prompt
 # ---------------------------------------------------------------------------
 DATA_DIR = Path(__file__).parent / "ts_corpus"
-COLLECTION_NAME = "telangana_schemes_2026_27"
-EMBED_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+COLLECTION_NAME = "telangana_schemes_2026_27_multilingual"
+EMBED_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 GROQ_MODEL = "openai/gpt-oss-120b"
 
 QUARANTINE_PATTERNS = [
@@ -293,6 +237,7 @@ Rules:
 3. Give clear, well-structured, factual answers with bullet points when helpful.
 4. If a scheme, rate, or deadline is marked DISPUTED, UNVERIFIED, or [CONFIRM ON PORTAL], state that uncertainty clearly and do not invent a final figure.
 5. Never ask for or store Aadhaar numbers, bank account numbers, or passwords.
+6. Answer entirely in the language specified by the user, while preserving official scheme names and document titles where appropriate.
 """.strip()
 
 PROMPT = ChatPromptTemplate.from_messages([
@@ -302,6 +247,7 @@ PROMPT = ChatPromptTemplate.from_messages([
         "Rule Check Context: {rule_result}\n\n"
         "<context>\n{context}\n</context>\n\n"
         "Question: {question}\n"
+        "Required response language: {answer_language}\n"
         "Answer:",
     ),
 ])
@@ -643,9 +589,8 @@ if run_clicked and question.strip():
     rule_result = check_pms_eligibility(profile)
 
     try:
-        # The source documents and retrieval index are English, so translate the query first.
-        english_question = translate_text(question, selected_language, "English")
-        docs = hybrid_retrieve(english_question, vector_store, bm25, chunks, k=top_k, scheme_type=s_type)
+        # Multilingual embeddings retrieve English documents directly from Telugu/Hindi queries.
+        docs = hybrid_retrieve(question, vector_store, bm25, chunks, k=top_k, scheme_type=s_type)
 
         with st.spinner(labels["spinner"]):
             llm = get_llm(groq_key)
@@ -654,18 +599,20 @@ if run_clicked and question.strip():
                     "context": lambda _: format_docs(docs),
                     "rule_result": lambda _: str(rule_result),
                     "question": RunnablePassthrough(),
+                    "answer_language": lambda _: {
+                        "English": "English",
+                        "हिन्दी (Hindi)": "Hindi",
+                        "తెలుగు (Telugu)": "Telugu",
+                    }[selected_language],
                 }
                 | PROMPT
                 | llm
                 | StrOutputParser()
             )
-            answer_english = chain.invoke(english_question)
-
-        # Return the generated answer in the language selected by the user.
-        answer = translate_text(answer_english, "English", selected_language)
+            answer = chain.invoke(question)
     except Exception as exc:
         st.error(
-            "Translation or answer generation failed. Check the translation dependencies and retry. "
+            "Answer generation failed. Please check the Groq API key, model availability, and embedding setup. "
             f"Details: {exc}"
         )
         st.stop()
