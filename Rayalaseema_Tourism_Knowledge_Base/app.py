@@ -273,7 +273,7 @@ with map_tab:
     if view.empty:
         st.info("No places match. Pick another district or place type.")
     else:
-        m = folium.Map(tiles="CartoDB voyager")
+        m = folium.Map(tiles=""OpenStreetMap"")
         for p in view.itertuples():
             link = f"https://www.google.com/maps/dir/?api=1&destination={p.lat},{p.lon}"
             html = f'<b>{p.Place}</b><br>{p.About}<br><i>{p.District}</i><br><a href="{link}" target="_blank">Get directions</a>'
