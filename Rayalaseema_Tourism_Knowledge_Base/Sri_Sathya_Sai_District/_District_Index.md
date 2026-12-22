@@ -1,0 +1,23 @@
+# Sri Sathya Sai District: 20 places
+District headquarters: Puttaparthi
+
+- RAY-006 Penukonda Fort (Fort)
+- RAY-007 Lepakshi Veerabhadra Temple (Temple)
+- RAY-139 Lepakshi Monolithic Nandi (Heritage sculpture)
+- RAY-140 Lepakshi Jatayu Theme Park (Theme park)
+- RAY-008 Thimmamma Marrimanu (Natural heritage)
+- RAY-012 Hemavathi Temple Complex (Siddeswara Temple) (Temple complex)
+- RAY-137 Hemavathi Archaeological Museum (Museum)
+- RAY-044 Puttaparthi Prasanthi Nilayam (Pilgrimage)
+- RAY-141 Puttaparthi Planetarium (Sri Sathya Sai Space Theatre) (Planetarium)
+- RAY-142 Chaitanya Jyoti Museum (Museum)
+- RAY-047 Kadiri Lakshmi Narasimha Swamy Temple (Temple)
+- RAY-048 Dharmavaram handloom town (Culture and craft)
+- RAY-135 Madakasira Hill Fort (Fort)
+- RAY-136 Veerapuram bird habitat (Wildlife)
+- RAY-193 Kumbakarna Theme Park, Penukonda (Theme park)
+- RAY-194 Nimmalakunta leather shadow puppetry (Craft village)
+- RAY-195 Yogi Vemana Samadhi, Katarupalle (Literary and spiritual heritage)
+- RAY-196 Gorantla Madhavaraya Swamy Temple (Heritage temple)
+- RAY-197 Gagan Mahal, Penukonda (Palace)
+- RAY-198 Babayya Dargah, Penukonda (Dargah)

@@ -1,0 +1,16 @@
+streamlit>=1.50
+streamlit-folium
+folium
+pandas
+plotly
+langchain-core
+langchain-community
+langchain-groq
+langchain-qdrant
+langchain-huggingface
+langchain-text-splitters
+qdrant-client
+sentence-transformers
+rank-bm25
+pymupdf
+python-docx
