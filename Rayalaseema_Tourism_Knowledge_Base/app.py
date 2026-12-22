@@ -158,10 +158,18 @@ def answer(index, llm, question, language="English", district=None):
     context = "\n\n".join(f"[{i}] {d.page_content}" for i, d in enumerate(docs, 1))
     text = llm.invoke([("system", SYSTEM.format(language=language)),
                        ("human", f"Sources:\n{context}\n\nQuestion: {query}")]).content.strip()
+    print("RAW MODEL REPLY:", repr(text[:600]))
     text = text.replace("【", "[").replace("】", "]")
-    cited = sorted({int(n) for n in re.findall(r"\[(\d+)\]", text)})
-    if "NOT_FOUND" in text or not cited or any(not 1 <= n <= len(docs) for n in cited):
+    # accept [1, 3] and [1†L2-L5] as well as [1]
+    text = re.sub(r"\[(\d+(?:\s*,\s*\d+)*)(?:†[^\]]*)?\]",
+                  lambda m: "".join(f"[{n.strip()}]" for n in m.group(1).split(",")), text)
+    if len(text.replace("NOT_FOUND", "").strip()) < 40:
         return NOT_FOUND[language], []
+    text = text.replace("NOT_FOUND", NOT_FOUND[language])
+    cited = sorted({int(n) for n in re.findall(r"\[(\d+)\]", text) if 1 <= int(n) <= len(docs)})
+    if not cited:
+        text += "\n\n_No citations were given, so check this against the documents searched below._"
+        cited = list(range(1, min(3, len(docs)) + 1))
     sources = []
     for n in cited:
         m = docs[n - 1].metadata
