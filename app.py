@@ -262,7 +262,7 @@ st.markdown(
 # ---------------------------------------------------------------------------
 # 2. Constants & System Prompt
 # ---------------------------------------------------------------------------
-DATA_DIR = Path(__file__).parent / "ts_govt_files"
+DATA_DIR = Path(__file__).parent / "ts_govt_file"
 QDRANT_DIR = Path(__file__).parent / "qdrant_storage"
 COLLECTION_NAME = "telangana_schemes_2026_27"
 EMBED_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
