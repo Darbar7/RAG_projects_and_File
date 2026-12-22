@@ -157,7 +157,7 @@ def answer(index, llm, question, language="English", district=None):
     docs = index.search(query, district=district)
     context = "\n\n".join(f"[{i}] {d.page_content}" for i, d in enumerate(docs, 1))
     text = llm.invoke([("system", SYSTEM.format(language=language)),
-                       ("human", f"Sources:\n{context}\n\nQuestion: {query}")]).content.strip()
+                       ("human", f"Sources:\n{context}\n\nQuestion: {query}\n\nWrite the whole answer in {language}.")]).content.strip()
     print("RAW MODEL REPLY:", repr(text[:600]))
     text = text.replace("【", "[").replace("】", "]")
     # accept [1, 3] and [1†L2-L5] as well as [1]
@@ -260,11 +260,14 @@ def get_index():
 
 
 def ask(question):
+    # a question typed in Telugu or Hindi is answered in that language; otherwise the sidebar decides
+    lang = ("Telugu" if re.search(r"[\u0C00-\u0C7F]", question)
+            else "Hindi" if re.search(r"[\u0900-\u097F]", question) else language)
     st.session_state.messages.append(("user", question))
     try:
         os.environ["GROQ_API_KEY"] = st.secrets["GROQ_API_KEY"]
         with st.spinner("Searching the tourism documents..."):
-            text, sources = answer(get_index(), get_llm(), question, language,
+            text, sources = answer(get_index(), get_llm(), question, lang,
                                        None if district == "All" else district)
         if sources:
             text += "\n\n**Sources**\n" + "\n".join(f"- {s}" for s in sources)
