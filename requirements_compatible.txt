@@ -1,0 +1,16 @@
+# Compatible LangChain 0.3.x family for the current Qdrant + Groq app.
+# Streamlit Cloud should use Python 3.11 (see runtime.txt).
+streamlit==1.41.1
+langchain==0.3.27
+langchain-core==0.3.72
+langchain-qdrant==0.2.0
+langchain-groq==0.3.8
+langchain-huggingface==0.1.2
+langchain-text-splitters==0.3.8
+qdrant-client==1.15.1
+sentence-transformers==3.4.1
+rank-bm25==0.2.2
+PyMuPDF==1.25.3
+transformers==4.48.3
+sentencepiece==0.2.0
+torch==2.6.0

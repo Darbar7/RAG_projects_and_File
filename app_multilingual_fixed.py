@@ -56,6 +56,42 @@ UI_TEXT = {
     },
 }
 
+# Complete translations for labels that were previously hard-coded in English.
+UI_TEXT["English"].update({
+    "metric_docs":"Active TS Docs","metric_chunks":"Indexed Chunks","metric_retrieval":"Retrieval","metric_quarantine":"Quarantined Non-TS",
+    "starter_pg":"🎓 PG Scholarship","starter_shaadi":"💍 Shaadi Mubarak","starter_gruha":"⚡ Gruha Jyothi","starter_reject":"⚠️ Rejection Reasons",
+    "placeholder":"e.g., What are the MTF rates for Group I hostel students?",
+    "missing_key":"Missing GROQ_API_KEY. Add it in Streamlit Cloud → Settings → Secrets.",
+    "no_docs":"No Telangana PDFs/MDs found in ./ts_govt_file. Add your cleaned documents and redeploy.",
+    "translation_error":"Translation failed. Check translation dependencies and retry.",
+    "generation_error":"Answer generation failed. Check your Groq API key and model access.",
+    "rule_output":"Rule Gate Output",
+    "footer":"Telangana Scholarship & Welfare Scheme RAG Assistant • Built with LangChain, Qdrant, BM25 & Groq • Always verify eligibility and deadlines on telanganaepass.cgg.gov.in."
+})
+UI_TEXT["हिन्दी (Hindi)"].update({
+    "metric_docs":"सक्रिय तेलंगाना दस्तावेज़","metric_chunks":"इंडेक्स किए गए अंश","metric_retrieval":"खोज प्रणाली","metric_quarantine":"अलग रखे गए गैर-तेलंगाना दस्तावेज़",
+    "starter_pg":"🎓 स्नातकोत्तर छात्रवृत्ति","starter_shaadi":"💍 शादी मुबारक","starter_gruha":"⚡ गृह ज्योति","starter_reject":"⚠️ अस्वीकृति के कारण",
+    "placeholder":"उदाहरण: ग्रुप I के छात्रावास विद्यार्थियों के लिए MTF दरें क्या हैं?",
+    "missing_key":"GROQ_API_KEY उपलब्ध नहीं है। इसे Streamlit Cloud → Settings → Secrets में जोड़ें।",
+    "no_docs":"./ts_govt_file में तेलंगाना PDF/MD दस्तावेज़ नहीं मिले। दस्तावेज़ जोड़कर फिर से deploy करें।",
+    "translation_error":"अनुवाद विफल हुआ। अनुवाद dependencies जाँचकर फिर प्रयास करें।",
+    "generation_error":"उत्तर बनाने में समस्या हुई। अपनी Groq API key और model access जाँचें।",
+    "rule_output":"पात्रता नियम परिणाम",
+    "footer":"तेलंगाना छात्रवृत्ति और कल्याण योजना सहायक • अंतिम पात्रता और समय-सीमा telanganaepass.cgg.gov.in पर जाँचें।"
+})
+UI_TEXT["తెలుగు (Telugu)"].update({
+    "metric_docs":"క్రియాశీల తెలంగాణ పత్రాలు","metric_chunks":"ఇండెక్స్ చేసిన భాగాలు","metric_retrieval":"సమాచార సేకరణ","metric_quarantine":"తెలంగాణకు చెందని వేరు చేసిన పత్రాలు",
+    "starter_pg":"🎓 పీజీ స్కాలర్‌షిప్","starter_shaadi":"💍 షాదీ ముబారక్","starter_gruha":"⚡ గృహ జ్యోతి","starter_reject":"⚠️ దరఖాస్తు తిరస్కరణ కారణాలు",
+    "placeholder":"ఉదా: గ్రూప్ I హాస్టల్ విద్యార్థులకు MTF ఎంత?",
+    "missing_key":"GROQ_API_KEY కనబడలేదు. Streamlit Cloud → Settings → Secrets లో జోడించండి.",
+    "no_docs":"./ts_govt_file లో తెలంగాణ PDF/MD పత్రాలు కనబడలేదు. పత్రాలను జోడించి మళ్లీ deploy చేయండి.",
+    "translation_error":"అనువాదం విఫలమైంది. Translation dependencies తనిఖీ చేసి మళ్లీ ప్రయత్నించండి.",
+    "generation_error":"సమాధానం రూపొందించడంలో సమస్య. Groq API key మరియు model access తనిఖీ చేయండి.",
+    "rule_output":"అర్హత నియమ ఫలితం",
+    "footer":"తెలంగాణ స్కాలర్‌షిప్‌లు మరియు సంక్షేమ పథకాల సహాయకుడు • తుది అర్హత, గడువులను telanganaepass.cgg.gov.in లో ధృవీకరించండి."
+})
+
+
 @st.cache_resource(show_spinner=False)
 def get_translator():
     """Load NLLB-200 once using model classes (no deprecated translation pipeline)."""
@@ -590,35 +626,35 @@ st.markdown(
 m1, m2, m3, m4 = st.columns(4)
 with m1:
     st.markdown(
-        f'<div class="metric-card"><div class="metric-label">Active TS Docs</div>'
+        f'<div class="metric-card"><div class="metric-label">{labels["metric_docs"]}</div>'
         f'<div class="metric-value">{doc_count}</div></div>',
         unsafe_allow_html=True,
     )
 with m2:
     st.markdown(
-        f'<div class="metric-card"><div class="metric-label">Indexed Chunks</div>'
+        f'<div class="metric-card"><div class="metric-label">{labels["metric_chunks"]}</div>'
         f'<div class="metric-value">{len(chunks)}</div></div>',
         unsafe_allow_html=True,
     )
 with m3:
     st.markdown(
-        '<div class="metric-card"><div class="metric-label">Retrieval</div>'
+        '<div class="metric-card"><div class="metric-label">{labels["metric_retrieval"]}</div>'
         '<div class="metric-value">Hybrid RRF</div></div>',
         unsafe_allow_html=True,
     )
 with m4:
     st.markdown(
-        f'<div class="metric-card"><div class="metric-label">Quarantined Non-TS</div>'
+        f'<div class="metric-card"><div class="metric-label">{labels["metric_quarantine"]}</div>'
         f'<div class="metric-value">{quarantined_count}</div></div>',
         unsafe_allow_html=True,
     )
 
 if not groq_key:
-    st.error("Missing `GROQ_API_KEY`. Add it in Streamlit Cloud → Settings → Secrets (or `.streamlit/secrets.toml` locally).")
+    st.error(labels["missing_key"])
     st.stop()
 
 if vector_store is None:
-    st.warning("No Telangana PDFs/MDs found in `./ts_govt_files`. Add your cleaned PDFs and redeploy.")
+    st.warning(labels["no_docs"])
     st.stop()
 
 # ---------------------------------------------------------------------------
@@ -630,10 +666,10 @@ if "query_text" not in st.session_state:
 st.markdown(f"#### {labels['quick']}")
 q_cols = st.columns(4)
 starters = [
-    ("🎓 PG Scholarship", "How much did a PG student get in scholarship?"),
-    ("💍 Shaadi Mubarak", "What is the Shaadi Mubarak grant amount and income limit?"),
-    ("⚡ Gruha Jyothi", "What happens under Gruha Jyothi if usage crosses 200 units?"),
-    ("⚠️ Rejection Reasons", "What are the common reasons for ePASS scholarship rejection?"),
+    (labels["starter_pg"], "How much did a PG student get in scholarship?"),
+    (labels["starter_shaadi"], "What is the Shaadi Mubarak grant amount and income limit?"),
+    (labels["starter_gruha"], "What happens under Gruha Jyothi if usage crosses 200 units?"),
+    (labels["starter_reject"], "What are the common reasons for ePASS scholarship rejection?"),
 ]
 for col, (label, text) in zip(q_cols, starters):
     if col.button(label, use_container_width=True):
@@ -642,7 +678,7 @@ for col, (label, text) in zip(q_cols, starters):
 question = st.text_input(
     labels["ask"],
     key="query_text",
-    placeholder="e.g., What are the MTF rates for Group I hostel students?",
+    placeholder=labels["placeholder"],
 )
 
 run_clicked = st.button(labels["search"], type="primary")
@@ -665,7 +701,11 @@ if run_clicked and question.strip():
 
     try:
         # The source documents and retrieval index are English, so translate the query first.
-        english_question = translate_text(question, selected_language, "English")
+        try:
+            english_question = translate_text(question, selected_language, "English")
+        except Exception as translation_exc:
+            st.error(f"{labels['translation_error']} Details: {translation_exc}")
+            st.stop()
         docs = hybrid_retrieve(english_question, vector_store, bm25, chunks, k=top_k, scheme_type=s_type)
 
         with st.spinner(labels["spinner"]):
@@ -683,12 +723,13 @@ if run_clicked and question.strip():
             answer_english = chain.invoke(english_question)
 
         # Return the generated answer in the language selected by the user.
-        answer = translate_text(answer_english, "English", selected_language)
-    except Exception as exc:
-        st.error(
-            "Translation or answer generation failed. Check the translation dependencies and retry. "
-            f"Details: {exc}"
-        )
+        try:
+            answer = translate_text(answer_english, "English", selected_language)
+        except Exception as translation_exc:
+            st.error(f"{labels['translation_error']} Details: {translation_exc}")
+            st.stop()
+    except Exception as generation_exc:
+        st.error(f"{labels['generation_error']} Details: {generation_exc}")
         st.stop()
 
     # Show verdict ONLY when the user explicitly turned on the rule gate
@@ -722,7 +763,7 @@ if run_clicked and question.strip():
 
     with tab_debug:
         if use_profile:
-            st.markdown("**Rule Gate Output**")
+            st.markdown("**" + labels["rule_output"] + "**")
             st.json(rule_result)
         for i, d in enumerate(docs, 1):
             st.markdown(
@@ -732,10 +773,7 @@ if run_clicked and question.strip():
             st.code(d.page_content[:500], language="text")
 
 st.markdown(
-    '<div class="footer-note">'
-    'Telangana Scholarship & Welfare Scheme RAG Assistant • Built with LangChain, Qdrant, BM25 & Groq • '
-    'Always verify final eligibility and deadlines on <strong>telanganaepass.cgg.gov.in</strong>.'
-    '</div>',
+    f'<div class="footer-note">{labels["footer"]}</div>',
     unsafe_allow_html=True,
 )
 
