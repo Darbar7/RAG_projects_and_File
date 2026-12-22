@@ -1,9 +1,11 @@
 import os
 import re
 import shutil
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import fitz  # PyMuPDF
+import altair as alt
 import pandas as pd
 import streamlit as st
 from langchain_core.documents import Document
@@ -25,7 +27,7 @@ st.markdown("""
        border-radius:8px; border-bottom:5px solid #e0a526; margin-bottom:16px;}
 .hero h1 {font-family:Georgia,serif; font-size:2rem; color:#fff; margin:0;}
 .hero p {margin:8px 0 0;}
-.watermark {position:fixed; right:14px; bottom:6px; z-index:1000000; pointer-events:none;
+.watermark {position:fixed; left:14px; bottom:8px; z-index:1000000; pointer-events:none;
             background:#0b3c49; color:#fff; opacity:.75; padding:3px 10px;
             border-radius:4px; font-size:.8rem;}
 </style>
@@ -211,6 +213,24 @@ def translate(text, target, _key):
     ).content
 
 
+def in_language(text, language):
+    """True if most letters are in the script of the selected language."""
+    start, end = {"English": ("A", "z"), "Hindi": ("\u0900", "\u097f"),
+                  "Telugu": ("\u0c00", "\u0c7f")}[language]
+    letters = [c for c in text if c.isalpha() or start <= c <= end]
+    return sum(start <= c <= end for c in letters) >= 0.4 * len(letters)
+
+
+ORDER = {
+    "English": "Write your entire answer in English.",
+    "Hindi": "अपना पूरा उत्तर केवल हिन्दी (देवनागरी लिपि) में लिखें।",
+    "Telugu": "మీ పూర్తి సమాధానాన్ని తెలుగులో మాత్రమే రాయండి.",
+}
+GREETINGS = (("Good morning", "सुप्रभात", "శుభోదయం"),
+             ("Good afternoon", "नमस्कार", "శుభ మధ్యాహ్నం"),
+             ("Good evening", "शुभ संध्या", "శుభ సాయంత్రం"))
+
+
 # ---------- Sidebar ----------
 with st.sidebar:
     language = st.selectbox("Language / भाषा / భాష", list(UI))
@@ -259,21 +279,41 @@ if store is None:
     st.warning(t["nodocs"])
     st.stop()
 
-chat_tab, dash_tab, search_tab = st.tabs(["💬 " + t["chat"], "📊 " + t["dash"], "🔍 " + t["search"]])
+hour = datetime.now(timezone(timedelta(hours=5, minutes=30))).hour
+greeting = GREETINGS[0 if hour < 12 else 1 if hour < 17 else 2][lang]
+st.markdown(f'<div style="background:linear-gradient(90deg,#7b2ff7,#f107a3,#ff8a00);color:#fff;'
+            f'padding:14px 24px;border-radius:10px;font-size:1.5rem;font-weight:700">'
+            f'👋 {greeting}!</div>', unsafe_allow_html=True)
+
+dash_tab, chat_tab, search_tab = st.tabs(["📊 " + t["dash"], "💬 " + t["chat"], "🔍 " + t["search"]])
 
 # ---------- Dashboard ----------
 with dash_tab:
     files = pd.DataFrame([c.metadata for c in chunks]).drop_duplicates("source")
-    cols = st.columns(4)
-    cols[0].metric(t["docs"], len(files), border=True)
-    cols[1].metric(t["passages"], len(chunks), border=True)
-    cols[2].metric(t["verified"], int((files.verification_status == "verified").sum()), border=True)
-    cols[3].metric(t["check"], int((files.verification_status != "verified").sum()), border=True)
+    ok = int((files.verification_status == "verified").sum())
+    cards = [(t["docs"], len(files), "#2563eb,#06b6d4", "📚"),
+             (t["passages"], len(chunks), "#7c3aed,#db2777", "🧩"),
+             (t["verified"], ok, "#059669,#65a30d", "✅"),
+             (t["check"], len(files) - ok, "#ea580c,#dc2626", "⚠️")]
+    for col, (name, value, colors, icon) in zip(st.columns(4), cards):
+        col.markdown(f'<div style="background:linear-gradient(135deg,{colors});color:#fff;'
+                     f'padding:18px;border-radius:14px;margin-bottom:12px">{icon} {name}<br>'
+                     f'<span style="font-size:2.2rem;font-weight:800">{value}</span></div>',
+                     unsafe_allow_html=True)
+
+    def counts(column):
+        data = files[column].map(label).value_counts().reset_index()
+        data.columns = ["name", "count"]
+        return alt.Chart(data).encode(color=alt.Color(
+            "name:N", title=None, scale=alt.Scale(scheme="set1"), legend=alt.Legend(orient="bottom")),
+            tooltip=["name", "count"])
+
     left, right = st.columns(2)
     left.subheader(t["bystatus"])
-    left.bar_chart(files.verification_status.map(label).value_counts())
+    left.altair_chart(counts("verification_status").mark_arc(innerRadius=60).encode(theta="count:Q"))
     right.subheader(t["bytype"])
-    right.bar_chart(files.scheme_type.map(label).value_counts())
+    right.altair_chart(counts("scheme_type").mark_bar(cornerRadius=6).encode(
+        x=alt.X("name:N", title=None), y=alt.Y("count:Q", title=None)))
     st.subheader(t["limits"])
     st.dataframe(pd.DataFrame(
         [{"Category": c, "Area": a or "any", "Limit": v} for (c, a), v in PMS_LIMITS.items()]
@@ -319,10 +359,17 @@ prompt = st.chat_input(placeholder)
 with chat_tab:
     for m in messages:
         with st.chat_message(m["role"]):
-            st.markdown(m["content"])
+            content = m["content"]
+            if not in_language(content, language):
+                try:
+                    content = translate(content, language, key)
+                except Exception as e:
+                    st.warning(str(e))
+            st.markdown(content)
             if m.get("sources"):
                 st.caption(f"{t['rule']}: {label(m['verdict'])} | {t['sources']}: " + ", ".join(m["sources"]))
     if prompt:
+        st.toast("💬 " + t["chat"])
         messages.append({"role": "user", "content": prompt})
         with st.chat_message("user"):
             st.markdown(prompt)
@@ -339,11 +386,16 @@ with chat_tab:
                     for d in docs)
                 chain = ChatPromptTemplate.from_messages([
                     ("system", SYSTEM_PROMPT),
-                    ("human", "Rule Check Result: {rule}\n\n<context>\n{context}\n</context>\n\nQuestion: {question}"),
+                    ("human", "Rule Check Result: {rule}\n\n<context>\n{context}\n</context>\n\nQuestion: {question}\n\n{order}"),
                 ]) | get_llm("openai/gpt-oss-120b", key) | StrOutputParser()
-                answer = st.write_stream(chain.stream({
+                box = st.empty()
+                answer = box.write_stream(chain.stream({
                     "language": language, "rule": str(check_pms(profile)),
-                    "context": context, "question": search_q}))
+                    "context": context, "question": search_q, "order": ORDER[language]}))
+                if not in_language(answer, language):
+                    with st.spinner(t["wait"]):
+                        answer = translate(answer, language, key)
+                    box.markdown(answer)
                 sources = sorted({d.metadata["source"] for d in docs})
                 verdict = check_pms(profile)["verdict"]
                 st.caption(f"{t['rule']}: {label(verdict)} | {t['sources']}: " + ", ".join(sources))
