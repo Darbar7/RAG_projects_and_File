@@ -1,5 +1,5 @@
-.venv/
-__pycache__/
 .streamlit/secrets.toml
-chroma_ts_rag/GOVT_RAG_project.zip
-TS_Govt_folder.zip
+qdrant_ts_rag/
+ts_quarantine/
+__pycache__/
+*.pyc
