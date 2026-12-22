@@ -299,7 +299,7 @@ st.markdown(
 # 2. Constants & System Prompt
 # ---------------------------------------------------------------------------
 DATA_DIR = Path(__file__).parent / "ts_govt_file"
-QDRANT_DIR = Path(__file__).parent / "qdrant_storage"
+QDRANT_DIR = Path(__file__).parent / "qdrant_storage_v2"
 COLLECTION_NAME = "telangana_schemes_2026_27"
 EMBED_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 GROQ_MODEL = "openai/gpt-oss-120b"
