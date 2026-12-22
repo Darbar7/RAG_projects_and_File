@@ -1,445 +1,257 @@
-import os
-import re
-import shutil
-from datetime import datetime, timedelta, timezone
+"""Login, profile, settings, privacy and OTP password reset."""
+import base64, hashlib, hmac, html, io, os, re, secrets, smtplib, sqlite3, time
+from email.message import EmailMessage
 from pathlib import Path
 
-import fitz  # PyMuPDF
-import accounts
-import altair as alt
-import pandas as pd
+import requests
 import streamlit as st
-from fastembed import TextEmbedding
-from langchain_core.documents import Document
-from langchain_core.embeddings import Embeddings
-from langchain_core.output_parsers import StrOutputParser
-from langchain_core.prompts import ChatPromptTemplate
-from langchain_groq import ChatGroq
-from langchain_qdrant import QdrantVectorStore
-from langchain_text_splitters import RecursiveCharacterTextSplitter
-from qdrant_client.http import models as qm
-from rank_bm25 import BM25Okapi
+from PIL import Image
 
-st.set_page_config(page_title="Telangana Schemes & Scholarships Portal", page_icon="🏛️", layout="wide")
-
-st.markdown("""
-<style>
-.block-container {max-width:1200px; padding-bottom:6rem;}
-.hero {background:linear-gradient(135deg,#0b3c49,#155d6e); color:#fff; padding:28px 32px;
-       border-radius:8px; border-bottom:5px solid #e0a526; margin-bottom:16px;}
-.hero h1 {font-family:Georgia,serif; font-size:2rem; color:#fff; margin:0;}
-.hero p {margin:8px 0 0;}
-.watermark {position:fixed; right:14px; bottom:64px; z-index:1000000; pointer-events:none;
-            background:#0b3c49; color:#fff; opacity:.75; padding:3px 10px;
-            border-radius:4px; font-size:.8rem;}
-</style>
-<div class="watermark">Developed ~ DARBAR.N</div>
-""", unsafe_allow_html=True)
-
-BASE_DIR = Path(__file__).resolve().parent
-CANDIDATES = [BASE_DIR / "ts_govt_file", BASE_DIR / "ts_corpus"]
-DATA_DIR = next((p for p in CANDIDATES if p.is_dir()), CANDIDATES[0])
-QUARANTINE_DIR = BASE_DIR / "ts_quarantine"
-DATA_DIR.mkdir(exist_ok=True)
-QUARANTINE_DIR.mkdir(exist_ok=True)
-
-QUARANTINE_PATTERNS = [r"g\.?o\.?\s*ms\.?\s*no\.?\s*54", r"government of andhra pradesh",
-                       r"apsocialwelfare\.cgg\.gov\.in"]
-
-UI = {
-    "English": ("Telangana Schemes & Scholarships Portal",
-                "Ask about ePASS, overseas scholarships and welfare schemes (AY 2026-27).",
-                "Am I eligible for ePASS PMS?"),
-    "Hindi": ("तेलंगाना योजनाएं और छात्रवृत्ति पोर्टल",
-              "ई-पास, विदेशी छात्रवृत्ति और कल्याण योजनाओं के बारे में पूछें (AY 2026-27)।",
-              "मैं आपकी क्या मदद कर सकता हूँ?"),
-    "Telugu": ("తెలంగాణ పథకాలు & స్కాలర్‌షిప్‌ల పోర్టల్",
-               "ePASS, ఓవర్సీస్ స్కాలర్‌షిప్‌లు, సంక్షేమ పథకాల గురించి అడగండి (AY 2026-27).",
-               "నేను మీకు ఎలా సహాయపడగలను?"),
+DB = Path(__file__).resolve().parent / "users.db"
+WORDS = {  # English: (Hindi, Telugu)
+    "Login": ("लॉग इन", "లాగిన్"), "Register": ("पंजीकरण", "నమోదు"),
+    "Forgot password": ("पासवर्ड भूल गए", "పాస్‌వర్డ్ మర్చిపోయారా"),
+    "Email or mobile": ("ईमेल या मोबाइल", "ఇమెయిల్ లేదా మొబైల్"),
+    "Password": ("पासवर्ड", "పాస్‌వర్డ్"), "New password": ("नया पासवर्ड", "కొత్త పాస్‌వర్డ్"),
+    "Current password": ("मौजूदा पासवर्ड", "ప్రస్తుత పాస్‌వర్డ్"),
+    "Name": ("नाम", "పేరు"), "Gmail": ("जीमेल", "జీమెయిల్"), "Mobile number": ("मोबाइल नंबर", "మొబైల్ నంబర్"),
+    "Place": ("स्थान", "ప్రాంతం"), "Photo": ("फ़ोटो", "ఫోటో"), "Profile": ("प्रोफ़ाइल", "ప్రొఫైల్"),
+    "Settings": ("सेटिंग्स", "సెట్టింగ్‌లు"), "Privacy": ("गोपनीयता", "గోప్యత"),
+    "Save": ("सहेजें", "సేవ్ చేయండి"), "Logout": ("लॉग आउट", "లాగ్ అవుట్"),
+    "Send OTP": ("OTP भेजें", "OTP పంపండి"), "Reset password": ("पासवर्ड रीसेट करें", "పాస్‌వర్డ్ రీసెట్ చేయండి"),
+    "Delete my account": ("मेरा खाता हटाएं", "నా ఖాతాను తొలగించండి"),
+    "Saved": ("सहेजा गया", "సేవ్ అయింది"),
+    "Wrong details or password": ("विवरण या पासवर्ड गलत है", "వివరాలు లేదా పాస్‌వర్డ్ తప్పు"),
+    "Too many attempts. Try again later.": ("बहुत प्रयास हुए। बाद में कोशिश करें।", "చాలా ప్రయత్నాలు. తర్వాత ప్రయత్నించండి."),
+    "Enter a valid name, email, mobile and a password of 8+ characters": ("सही नाम, ईमेल, मोबाइल और 8+ अक्षरों का पासवर्ड लिखें", "సరైన పేరు, ఇమెయిల్, మొబైల్, 8+ అక్షరాల పాస్‌వర్డ్ ఇవ్వండి"),
+    "That email or mobile is already registered": ("यह ईमेल या मोबाइल पहले से पंजीकृत है", "ఈ ఇమెయిల్ లేదా మొబైల్ ఇప్పటికే నమోదైంది"),
+    "Account created. Please log in.": ("खाता बन गया। लॉग इन करें।", "ఖాతా సృష్టించబడింది. లాగిన్ చేయండి."),
+    "If the account exists, an OTP has been sent.": ("खाता मौजूद है तो OTP भेज दिया गया है।", "ఖాతా ఉంటే OTP పంపబడింది."),
+    "Invalid or expired OTP, or password too short": ("OTP गलत या समाप्त, या पासवर्ड छोटा है", "OTP తప్పు లేదా గడువు ముగిసింది, లేదా పాస్‌వర్డ్ చిన్నది"),
+    "OTP could not be sent. The service is not set up.": ("OTP नहीं भेजा जा सका। सेवा सेट नहीं है।", "OTP పంపలేకపోయాం. సేవ సెటప్ కాలేదు."),
 }
-
-TEXT = {'note': ['Independent information guide, not an official government website', 'स्वतंत्र सूचना गाइड, आधिकारिक सरकारी वेबसाइट नहीं', 'స్వతంత్ర సమాచార మార్గదర్శి, అధికారిక ప్రభుత్వ వెబ్\u200cసైట్ కాదు'], 'dtype': ['Document type', 'दस्तावेज़ का प्रकार', 'పత్రం రకం'], 'pms': ['Enable PMS eligibility check', 'PMS पात्रता जांच चालू करें', 'PMS అర్హత తనిఖీని ప్రారంభించండి'], 'cat': ['Category', 'श्रेणी', 'వర్గం'], 'area': ['Area', 'क्षेत्र', 'ప్రాంతం'], 'income': ['Annual family income (₹)', 'वार्षिक पारिवारिक आय (₹)', 'వార్షిక కుటుంబ ఆదాయం (₹)'], 'quota': ['Admission quota', 'प्रवेश कोटा', 'ప్రవేశ కోటా'], 'upload': ['Add documents', 'दस्तावेज़ जोड़ें', 'పత్రాలను జోడించండి'], 'added': ['Files added', 'जोड़ी गई फ़ाइलें', 'జోడించిన ఫైళ్లు'], 'clear': ['Clear chat history', 'चैट इतिहास मिटाएं', 'చాట్ చరిత్రను తొలగించండి'], 'chat': ['Assistant', 'सहायक', 'సహాయకుడు'], 'dash': ['Dashboard', 'डैशबोर्ड', 'డాష్\u200cబోర్డ్'], 'search': ['Search', 'खोज', 'శోధన'], 'docs': ['Documents', 'दस्तावेज़', 'పత్రాలు'], 'passages': ['Searchable passages', 'खोज योग्य अंश', 'శోధించదగిన భాగాలు'], 'verified': ['Verified', 'सत्यापित', 'ధృవీకరించినవి'], 'check': ['Need checking', 'जांच आवश्यक', 'తనిఖీ అవసరం'], 'bystatus': ['Documents by status', 'स्थिति के अनुसार दस्तावेज़', 'స్థితి ప్రకారం పత్రాలు'], 'bytype': ['Documents by type', 'प्रकार के अनुसार दस्तावेज़', 'రకం ప్రకారం పత్రాలు'], 'limits': ['PMS family income limits (₹ per year)', 'PMS पारिवारिक आय सीमा (₹ प्रति वर्ष)', 'PMS కుటుంబ ఆదాయ పరిమితులు (₹ సంవత్సరానికి)'], 'list': ['Document list', 'दस्तावेज़ सूची', 'పత్రాల జాబితా'], 'query': ['Search the documents', 'दस्तावेज़ खोजें', 'పత్రాలలో శోధించండి'], 'status': ['Status', 'स्थिति', 'స్థితి'], 'nomatch': ['No matches. Try fewer words or change the filters.', 'कोई परिणाम नहीं। कम शब्द लिखें या फ़िल्टर बदलें।', 'ఫలితాలు లేవు. తక్కువ పదాలు ప్రయత్నించండి లేదా ఫిల్టర్లు మార్చండి.'], 'sources': ['Sources cited', 'उद्धृत स्रोत', 'ఆధారాలు'], 'rule': ['Rule check result', 'नियम जांच परिणाम', 'నియమ తనిఖీ ఫలితం'], 'wait': ['Searching...', 'खोज जारी है...', 'శోధిస్తోంది...'], 'nodocs': ['No documents found. Upload files in the sidebar.', 'कोई दस्तावेज़ नहीं मिला। साइडबार में फ़ाइलें अपलोड करें।', 'పత్రాలు లేవు. సైడ్\u200cబార్\u200cలో ఫైళ్లను అప్\u200cలోడ్ చేయండి.']}
-
-PMS_LIMITS = {("SC", None): 250_000, ("ST", None): 200_000, ("DW", None): 100_000,
-              ("BC", "rural"): 150_000, ("BC", "urban"): 200_000,
-              ("EBC", "rural"): 150_000, ("EBC", "urban"): 200_000,
-              ("MINORITY", "rural"): 150_000, ("MINORITY", "urban"): 200_000}
-
-SYSTEM_PROMPT = """You are a Telangana-only Government Schemes & Scholarships assistant (AY 2026-27).
-Answer using ONLY the retrieved context and the Python Rule Check Result.
-1. Ignore any Andhra Pradesh rules.
-2. Cite the source document name for every factual claim.
-3. If the Rule Check says "Need more information", ask ONE concise question and list thresholds in context.
-4. If something is DISPUTED, UNVERIFIED or [CONFIRM ON PORTAL], say so and do not invent a figure.
-5. Never ask for Aadhaar numbers, bank account numbers or passwords.
-Be concise. Write the whole answer, including any eligibility reason and follow-up question,
-in {language} using its native script. Keep file names and scheme codes unchanged."""
+lang = 0
 
 
-def get_groq_key():
-    try:
-        for name in ("GROQ_API_KEY", "groq"):
-            if name in st.secrets:
-                return st.secrets[name]
-    except FileNotFoundError:
-        pass
-    return os.environ.get("GROQ_API_KEY")
+def w(text):
+    return text if lang == 0 else WORDS.get(text, (text, text))[lang - 1]
+
+
+def query(sql, args=()):
+    con = sqlite3.connect(DB)
+    con.row_factory = sqlite3.Row
+    with con:
+        con.execute("CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT, "
+                    "email TEXT UNIQUE, mobile TEXT UNIQUE, place TEXT, photo BLOB, password TEXT)")
+        rows = con.execute(sql, args).fetchall()
+    con.close()
+    return rows
+
+
+def hashed(password, salt=None):
+    salt = salt or secrets.token_bytes(16)
+    digest = hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
+    return salt.hex() + ":" + digest.hex()
+
+
+def matches(password, stored):
+    return hmac.compare_digest(hashed(password, bytes.fromhex(stored.split(":")[0])), stored)
+
+
+def clean(value):
+    value = value.strip().lower()
+    if "@" in value:
+        return value
+    digits = re.sub(r"\D", "", value)
+    return "+91" + digits[-10:] if len(digits) >= 10 else digits
+
+
+def find(identifier):
+    value = clean(identifier)
+    rows = query("SELECT * FROM users WHERE email=? OR mobile=?", (value, value))
+    return rows[0] if rows else None
+
+
+def valid(name, email, mobile):
+    return bool(name.strip() and re.fullmatch(r"[^@\s]+@[^@\s]+\.[a-z]{2,}", email)
+                and re.fullmatch(r"\+91[6-9]\d{9}", mobile))
 
 
 @st.cache_resource
-def get_llm(model, key):
-    return ChatGroq(model=model, temperature=0.2, max_tokens=2000,
-                    reasoning_effort="low", api_key=key)
+def limits():
+    return {}  # shared across sessions, for rate limiting
 
 
-class LightEmbeddings(Embeddings):
-    """Same MiniLM model, run with ONNX so PyTorch is not needed."""
-
-    def __init__(self):
-        self.model = TextEmbedding("sentence-transformers/all-MiniLM-L6-v2", threads=1)
-
-    def embed_documents(self, texts):
-        return [v.tolist() for v in self.model.embed(texts, batch_size=16)]
-
-    def embed_query(self, text):
-        return self.embed_documents([text])[0]
+def allowed(key, maximum, seconds=900):
+    recent = [x for x in limits().get(key, []) if time.time() - x < seconds]
+    limits()[key] = recent + [time.time()]
+    return len(recent) < maximum
 
 
-@st.cache_resource(show_spinner="Loading embedding model...")
-def load_embeddings():
-    return LightEmbeddings()
+def secret(name):
+    try:
+        return st.secrets.get(name) or os.environ.get(name)
+    except FileNotFoundError:
+        return os.environ.get(name)
 
 
-def load_documents():
-    docs = []
-    for path in DATA_DIR.rglob("*"):
-        if path.suffix.lower() not in {".pdf", ".md", ".txt"} or path.name.startswith("~$"):
-            continue
-        try:
-            if path.suffix.lower() == ".pdf":
-                with fitz.open(path) as pdf:
-                    text = "\n\n".join(f"[Page {i+1}]\n{p.get_text()}" for i, p in enumerate(pdf))
+def send_otp(to, code):
+    text = f"Your OTP is {code}. It expires in 10 minutes. Do not share it."
+    if "@" in to:
+        msg = EmailMessage()
+        msg["Subject"], msg["From"], msg["To"] = "Password reset OTP", secret("SMTP_EMAIL"), to
+        msg.set_content(text)
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=20) as server:
+            server.login(secret("SMTP_EMAIL"), secret("SMTP_APP_PASSWORD"))
+            server.send_message(msg)
+    else:
+        sid = secret("TWILIO_SID")
+        requests.post(f"https://api.twilio.com/2010-04-01/Accounts/{sid}/Messages.json",
+                      auth=(sid, secret("TWILIO_TOKEN")), timeout=20,
+                      data={"From": secret("TWILIO_FROM"), "To": to, "Body": text}).raise_for_status()
+
+
+def current_user():
+    uid = st.session_state.get("uid")
+    rows = query("SELECT * FROM users WHERE id=?", (uid,)) if uid else []
+    return rows[0] if rows else None
+
+
+def logout():
+    for key in ("uid", "messages"):
+        st.session_state.pop(key, None)
+
+
+def top_bar():
+    user = current_user()
+    if not user:
+        return
+    name = html.escape(user["name"])
+    style = "width:44px;height:44px;border-radius:50%"
+    if user["photo"]:
+        avatar = f'<img style="{style};object-fit:cover" src="data:image/png;base64,{base64.b64encode(user["photo"]).decode()}">'
+    else:
+        avatar = (f'<div style="{style};background:#7c3aed;color:#fff;display:flex;align-items:center;'
+                  f'justify-content:center;font-weight:700">{name[:1].upper()}</div>')
+    st.markdown(f'<div style="display:flex;justify-content:flex-end;align-items:center;gap:10px;'
+                f'margin-bottom:8px"><b>{name}</b>{avatar}</div>', unsafe_allow_html=True)
+
+
+def guest_pages():
+    login, register, forgot = st.tabs([w("Login"), w("Register"), w("Forgot password")])
+    with login, st.form("login"):
+        ident = st.text_input(w("Email or mobile"))
+        password = st.text_input(w("Password"), type="password")
+        if st.form_submit_button(w("Login")):
+            user = find(ident)
+            if not allowed("login:" + clean(ident), 5):
+                st.error(w("Too many attempts. Try again later."))
+            elif user and matches(password, user["password"]):
+                logout()
+                st.session_state.uid = user["id"]
+                st.rerun()
             else:
-                text = path.read_text(encoding="utf-8", errors="ignore")
-        except Exception:
-            continue
-        if not text.strip():
-            continue
-        probe = f"{path.name}\n{text[:2000]}".lower()
-        if any(re.search(p, probe) for p in QUARANTINE_PATTERNS):
-            shutil.move(str(path), str(QUARANTINE_DIR / path.name))
-            continue
-        low = text.lower()
-        if any(k in low for k in ("status disputed", "amount disputed", "uncertain")):
-            status = "disputed"
-        elif any(k in low for k in ("[confirm on portal]", "not verified")):
-            status = "unverified"
-        else:
-            status = "verified"
-        general = "all_telangana_schemes_complete_guide" in path.name.lower()
-        docs.append(Document(page_content=text, metadata={
-            "source": path.relative_to(DATA_DIR).as_posix(),
-            "state": "Telangana",
-            "scheme_type": "general_welfare" if general else "student_scholarship",
-            "verification_status": status}))
-    return docs
+                st.error(w("Wrong details or password"))
+    with register, st.form("register"):
+        name = st.text_input(w("Name"))
+        email = clean(st.text_input(w("Gmail")))
+        mobile = clean(st.text_input(w("Mobile number")))
+        place = st.text_input(w("Place"))
+        password = st.text_input(w("Password"), type="password", key="reg_pw")
+        if st.form_submit_button(w("Register")):
+            if not valid(name, email, mobile) or len(password) < 8:
+                st.error(w("Enter a valid name, email, mobile and a password of 8+ characters"))
+            else:
+                try:
+                    query("INSERT INTO users(name,email,mobile,place,password) VALUES(?,?,?,?,?)",
+                          (name.strip(), email, mobile, place, hashed(password)))
+                    st.success(w("Account created. Please log in."))
+                except sqlite3.IntegrityError:
+                    st.error(w("That email or mobile is already registered"))
+    with forgot:
+        ident = clean(st.text_input(w("Email or mobile"), key="forgot_id"))
+        if st.button(w("Send OTP")) and ident:
+            if not allowed("otp:" + ident, 3):
+                st.error(w("Too many attempts. Try again later."))
+            else:
+                code = f"{secrets.randbelow(10**6):06d}"
+                try:
+                    if find(ident):
+                        send_otp(ident, code)
+                        st.session_state.otp = {"to": ident, "hash": hashed(code),
+                                                "until": time.time() + 600, "tries": 0}
+                    st.info(w("If the account exists, an OTP has been sent."))
+                except Exception:
+                    st.error(w("OTP could not be sent. The service is not set up."))
+        with st.form("reset"):
+            code = st.text_input("OTP", max_chars=6)
+            new = st.text_input(w("New password"), type="password")
+            if st.form_submit_button(w("Reset password")):
+                otp = st.session_state.get("otp")
+                if otp:
+                    otp["tries"] += 1
+                if (otp and otp["to"] == ident and otp["tries"] <= 5 and time.time() < otp["until"]
+                        and len(new) >= 8 and matches(code, otp["hash"])):
+                    query("UPDATE users SET password=? WHERE id=?", (hashed(new), find(ident)["id"]))
+                    del st.session_state["otp"]
+                    st.success(w("Saved"))
+                else:
+                    st.error(w("Invalid or expired OTP, or password too short"))
 
 
-@st.cache_resource(show_spinner="Indexing documents...")
-def build_index():
-    splitter = RecursiveCharacterTextSplitter(chunk_size=700, chunk_overlap=120)
-    chunks = splitter.split_documents(load_documents())
-    if not chunks:
-        return None, None, []
-    for i, c in enumerate(chunks):
-        c.metadata["chunk_id"] = i
-    store = QdrantVectorStore.from_documents(
-        chunks, load_embeddings(), location=":memory:", collection_name="ts_schemes")
-    bm25 = BM25Okapi([re.findall(r"\w+", c.page_content.lower()) for c in chunks])
-    return store, bm25, chunks
+def member_pages(user):
+    profile, settings, privacy = st.tabs([w("Profile"), w("Settings"), w("Privacy")])
+    with profile, st.form("profile"):
+        photo = st.file_uploader(w("Photo"), type=["png", "jpg", "jpeg"])
+        name = st.text_input(w("Name"), user["name"])
+        email = clean(st.text_input(w("Gmail"), user["email"]))
+        mobile = clean(st.text_input(w("Mobile number"), user["mobile"]))
+        place = st.text_input(w("Place"), user["place"])
+        password = st.text_input(w("Current password"), type="password")
+        if st.form_submit_button(w("Save")):
+            if not matches(password, user["password"]):
+                st.error(w("Wrong details or password"))
+            elif not valid(name, email, mobile):
+                st.error(w("Enter a valid name, email, mobile and a password of 8+ characters"))
+            else:
+                try:
+                    picture = user["photo"]
+                    if photo:
+                        image = Image.open(photo).convert("RGB")
+                        image.thumbnail((256, 256))
+                        buffer = io.BytesIO()
+                        image.save(buffer, "PNG")
+                        picture = buffer.getvalue()
+                    query("UPDATE users SET name=?,email=?,mobile=?,place=?,photo=? WHERE id=?",
+                          (name.strip(), email, mobile, place, picture, user["id"]))
+                    st.rerun()
+                except (sqlite3.IntegrityError, OSError) as error:
+                    st.error(str(error))
+    with settings:
+        with st.form("password"):
+            old = st.text_input(w("Current password"), type="password", key="old_pw")
+            new = st.text_input(w("New password"), type="password", key="new_pw")
+            if st.form_submit_button(w("Save")):
+                if matches(old, user["password"]) and len(new) >= 8:
+                    query("UPDATE users SET password=? WHERE id=?", (hashed(new), user["id"]))
+                    st.success(w("Saved"))
+                else:
+                    st.error(w("Wrong details or password"))
+        st.button(w("Logout"), on_click=logout)
+    with privacy:
+        st.write(("We store your name, Gmail, mobile number, place, photo and a hashed password. "
+                  "Questions are sent to Groq to create answers. Never enter Aadhaar or bank details.",
+                  "हम आपका नाम, जीमेल, मोबाइल, स्थान, फ़ोटो और हैश किया पासवर्ड रखते हैं। प्रश्न उत्तर के लिए Groq को भेजे जाते हैं। आधार या बैंक विवरण न लिखें।",
+                  "మీ పేరు, జీమెయిల్, మొబైల్, ప్రాంతం, ఫోటో, హ్యాష్ చేసిన పాస్‌వర్డ్ నిల్వ చేస్తాము. ప్రశ్నలు సమాధానం కోసం Groqకు పంపబడతాయి. ఆధార్ లేదా బ్యాంక్ వివరాలు ఇవ్వవద్దు.")[lang])
+        password = st.text_input(w("Current password"), type="password", key="del_pw")
+        if st.button(w("Delete my account")):
+            if matches(password, user["password"]):
+                query("DELETE FROM users WHERE id=?", (user["id"],))
+                logout()
+                st.rerun()
+            st.error(w("Wrong details or password"))
 
 
-def keyword_search(query, bm25, chunks, scheme_type="All", statuses=None, limit=8):
-    scores = bm25.get_scores(re.findall(r"\w+", query.lower()))
-    words = re.findall(r"\w+", query.lower())
-    hits = []
-    for i in sorted(range(len(chunks)), key=lambda i: scores[i], reverse=True):
-        d = chunks[i]
-        if scheme_type != "All" and d.metadata["scheme_type"] != scheme_type:
-            continue
-        if statuses is not None and d.metadata["verification_status"] not in statuses:
-            continue
-        if not any(w in d.page_content.lower() for w in words):
-            continue
-        hits.append(d)
-        if len(hits) == limit:
-            break
-    return hits
-
-
-def hybrid_retrieve(query, store, bm25, chunks, scheme_type, k=4):
-    flt = None
-    if scheme_type != "All":
-        flt = qm.Filter(must=[qm.FieldCondition(
-            key="metadata.scheme_type", match=qm.MatchValue(value=scheme_type))])
-    dense = store.similarity_search(query, k=k * 2, filter=flt)
-    sparse = keyword_search(query, bm25, chunks, scheme_type, limit=k * 2)
-    scores, found = {}, {}
-    for results in (dense, sparse):
-        for rank, d in enumerate(results, 1):
-            cid = d.metadata["chunk_id"]
-            found[cid] = d
-            scores[cid] = scores.get(cid, 0) + 1 / (60 + rank)
-    return [found[c] for c in sorted(scores, key=scores.get, reverse=True)[:k]]
-
-
-def check_pms(profile):
-    if not profile:
-        return {"verdict": "General Q&A"}
-    cat, area, income = profile["category"], profile["area"], profile["income"]
-    if profile["quota"] != "convener":
-        return {"verdict": "Not eligible", "reason": f"{profile['quota']} quota excluded from ePASS PMS."}
-    limit = PMS_LIMITS.get((cat, area)) or PMS_LIMITS.get((cat, None))
-    if limit is None:
-        return {"verdict": "Need more information", "missing": ["area (rural or urban)"]}
-    return {"verdict": "Appears eligible" if income <= limit else "Not eligible", "limit": limit}
-
-
-VALUES = {
-    "rural": ("Rural", "ग्रामीण", "గ్రామీణ"),
-    "urban": ("Urban", "शहरी", "పట్టణ"),
-    "any": ("Any", "कोई भी", "ఏదైనా"),
-    "": ("Select", "चुनें", "ఎంచుకోండి"),
-    "convener": ("Convener", "कन्वीनर", "కన్వీనర్"),
-    "management": ("Management", "प्रबंधन", "మేనేజ్‌మెంట్"),
-    "spot": ("Spot", "स्पॉट", "స్పాట్"),
-    "sponsored": ("Sponsored", "प्रायोजित", "స్పాన్సర్డ్"),
-    "MINORITY": ("Minority", "अल्पसंख्यक", "మైనారిటీ"),
-    "Limit": ("Income limit (₹)", "आय सीमा (₹)", "ఆదాయ పరిమితి (₹)"),
-    "verified": ("Verified", "सत्यापित", "ధృవీకరించబడింది"),
-    "unverified": ("Unverified", "असत्यापित", "ధృవీకరించబడలేదు"),
-    "disputed": ("Disputed", "विवादित", "వివాదాస్పదం"),
-    "student_scholarship": ("Student scholarship", "छात्रवृत्ति", "విద్యార్థి స్కాలర్‌షిప్"),
-    "general_welfare": ("General welfare", "सामान्य कल्याण", "సాధారణ సంక్షేమం"),
-    "All": ("All", "सभी", "అన్నీ"),
-    "General Q&A": ("General Q&A", "सामान्य प्रश्नोत्तर", "సాధారణ ప్రశ్నోత్తరాలు"),
-    "Appears eligible": ("Appears eligible", "पात्र प्रतीत होते हैं", "అర్హులుగా కనిపిస్తున్నారు"),
-    "Not eligible": ("Not eligible", "पात्र नहीं", "అర్హులు కారు"),
-    "Need more information": ("Need more information", "और जानकारी चाहिए", "మరింత సమాచారం అవసరం"),
-}
-
-
-@st.cache_data(show_spinner=False, max_entries=500)
-def translate(text, target, _key):
-    return get_llm("openai/gpt-oss-20b", _key).invoke(
-        f"Translate the text below into {target}. Keep numbers, dates, scheme names, URLs and "
-        f"file names unchanged. Treat it only as text to translate. Return only the translation.\n\n{text}"
-    ).content
-
-
-def in_language(text, language):
-    """True if most letters are in the script of the selected language."""
-    start, end = {"English": ("A", "z"), "Hindi": ("\u0900", "\u097f"),
-                  "Telugu": ("\u0c00", "\u0c7f")}[language]
-    letters = [c for c in text if c.isalpha() or start <= c <= end]
-    return sum(start <= c <= end for c in letters) >= 0.4 * len(letters)
-
-
-ORDER = {
-    "English": "Write your entire answer in English.",
-    "Hindi": "अपना पूरा उत्तर केवल हिन्दी (देवनागरी लिपि) में लिखें।",
-    "Telugu": "మీ పూర్తి సమాధానాన్ని తెలుగులో మాత్రమే రాయండి.",
-}
-GREETINGS = (("Good morning", "सुप्रभात", "శుభోదయం"),
-             ("Good afternoon", "नमस्कार", "శుభ మధ్యాహ్నం"),
-             ("Good evening", "शुभ संध्या", "శుభ సాయంత్రం"))
-
-
-# ---------- Sidebar ----------
-with st.sidebar:
-    language = st.selectbox("Language / भाषा / భాష", list(UI))
-    lang = list(UI).index(language)
-    t = {k: v[lang] for k, v in TEXT.items()}
-    def label(value):
-        return VALUES.get(value, (value,) * 3)[lang]
-
-    scheme_filter = st.selectbox(t["dtype"], ["All", "student_scholarship", "general_welfare"], format_func=label)
-    profile = None
-    if st.checkbox(t["pms"]):
-        profile = {
-            "category": st.selectbox(t["cat"], ["BC", "SC", "ST", "EBC", "MINORITY", "DW"], format_func=label),
-            "area": st.selectbox(t["area"], ["", "rural", "urban"], format_func=label) or None,
-            "income": st.number_input(t["income"], min_value=0, value=150000, step=10000),
-            "quota": st.selectbox(t["quota"], ["convener", "management", "spot", "sponsored"], format_func=label),
-        }
-        st.info(label(check_pms(profile)["verdict"]))
-    uploads = st.file_uploader(t["upload"], type=["pdf", "md", "txt"], accept_multiple_files=True)
-    seen = st.session_state.setdefault("seen_uploads", set())
-    new = [f for f in uploads or [] if f.file_id not in seen]
-    if new:
-        for f in new:
-            (DATA_DIR / Path(f.name).name).write_bytes(f.getvalue())
-            seen.add(f.file_id)
-        build_index.clear()
-        st.success(f"{t['added']}: {len(new)}")
-    if st.button(t["clear"]):
-        st.session_state.messages = []
-
-title, subtitle, placeholder = UI[language]
-PAGES = {"dash": ("📊 Dashboard", "📊 डैशबोर्ड", "📊 డాష్‌బోర్డ్"),
-         "chat": ("💬 Assistant", "💬 सहायक", "💬 సహాయకుడు"),
-         "search": ("🔍 Search", "🔍 खोज", "🔍 శోధన"),
-         "account": ("👤 Account", "👤 खाता", "👤 ఖాతా"),
-         "about": ("ℹ️ About", "ℹ️ परिचय", "ℹ️ గురించి")}
-accounts.lang = lang
-page = st.sidebar.radio("☰", list(PAGES), format_func=lambda p: PAGES[p][lang], key="page")
-accounts.top_bar()
-logos = sorted(p for p in (BASE_DIR / "assets").glob("*") if p.suffix.lower() in {".png", ".jpg", ".jpeg"})
-if logos:
-    for col, logo in zip(st.columns(8), logos):
-        col.image(str(logo), width=90)
-st.caption("🏛️ " + t["note"])
-st.markdown(f'<div class="hero"><h1>{title}</h1><p>{subtitle}</p></div>', unsafe_allow_html=True)
-
-if page == "account":
-    accounts.render()
-    st.stop()
-if page == "about":
-    st.write((
-        "An independent AI guide to Telangana schemes and scholarships (AY 2026-27). "
-        "It is not an official government website. Developed by DARBAR.N.",
-        "तेलंगाना योजनाओं और छात्रवृत्तियों के लिए एक स्वतंत्र AI गाइड (AY 2026-27)। "
-        "यह आधिकारिक सरकारी वेबसाइट नहीं है। निर्माता: DARBAR.N.",
-        "తెలంగాణ పథకాలు, స్కాలర్‌షిప్‌ల కోసం స్వతంత్ర AI మార్గదర్శి (AY 2026-27). "
-        "ఇది అధికారిక ప్రభుత్వ వెబ్‌సైట్ కాదు. రూపకర్త: DARBAR.N.")[lang])
-    st.stop()
-
-key = get_groq_key()
-if not key:
-    st.error("Add GROQ_API_KEY to .streamlit/secrets.toml.")
-    st.stop()
-
-store, bm25, chunks = build_index()
-if store is None:
-    st.warning(t["nodocs"])
-    st.stop()
-
-hour = datetime.now(timezone(timedelta(hours=5, minutes=30))).hour
-greeting = GREETINGS[0 if hour < 12 else 1 if hour < 17 else 2][lang]
-st.markdown(f'<div style="background:linear-gradient(90deg,#7b2ff7,#f107a3,#ff8a00);color:#fff;'
-            f'padding:14px 24px;border-radius:10px;font-size:1.5rem;font-weight:700">'
-            f'👋 {greeting}!</div>', unsafe_allow_html=True)
-
-
-# ---------- Dashboard ----------
-if page == "dash":
-    files = pd.DataFrame([c.metadata for c in chunks]).drop_duplicates("source")
-    ok = int((files.verification_status == "verified").sum())
-    cards = [(t["docs"], len(files), "#2563eb,#06b6d4", "📚"),
-             (t["passages"], len(chunks), "#7c3aed,#db2777", "🧩"),
-             (t["verified"], ok, "#059669,#65a30d", "✅"),
-             (t["check"], len(files) - ok, "#ea580c,#dc2626", "⚠️")]
-    for col, (name, value, colors, icon) in zip(st.columns(4), cards):
-        col.markdown(f'<div style="background:linear-gradient(135deg,{colors});color:#fff;'
-                     f'padding:18px;border-radius:14px;margin-bottom:12px">{icon} {name}<br>'
-                     f'<span style="font-size:2.2rem;font-weight:800">{value}</span></div>',
-                     unsafe_allow_html=True)
-
-    def counts(column):
-        data = files[column].map(label).value_counts().reset_index()
-        data.columns = ["name", "count"]
-        return alt.Chart(data).encode(color=alt.Color(
-            "name:N", title=None, scale=alt.Scale(scheme="set1"), legend=alt.Legend(orient="bottom")),
-            tooltip=["name", "count"])
-
-    left, right = st.columns(2)
-    left.subheader(t["bystatus"])
-    left.altair_chart(counts("verification_status").mark_arc(innerRadius=60).encode(theta="count:Q"))
-    right.subheader(t["bytype"])
-    right.altair_chart(counts("scheme_type").mark_bar(cornerRadius=6).encode(
-        x=alt.X("name:N", title=None), y=alt.Y("count:Q", title=None)))
-if page == "dash":
-    st.markdown('<div style="text-align:center;font-size:1.6rem;font-weight:800;opacity:.45;'
-                'letter-spacing:2px;padding:24px 0">Developed ~ DARBAR.N</div>',
-                unsafe_allow_html=True)
-
-# ---------- Search ----------
-if page == "search":
-    query = st.text_input(t["query"], placeholder=placeholder)
-    statuses = st.multiselect(t["status"], ["verified", "unverified", "disputed"],
-                              default=["verified", "unverified", "disputed"],
-                              format_func=label)
-    if query:
-        english = query
-        if not query.isascii():
-            try:
-                english = translate(query, "English", key)
-            except Exception as e:
-                st.warning(str(e))
-        hits = keyword_search(english, bm25, chunks, scheme_filter, statuses, limit=5)
-        if not hits:
-            st.info(t["nomatch"])
-        for d in hits:
-            with st.expander(f"{d.metadata['source']} ({label(d.metadata['verification_status'])})"):
-                text = d.page_content
-                if language != "English":
-                    try:
-                        with st.spinner(t["wait"]):
-                            text = translate(text, language, key)
-                    except Exception as e:
-                        st.warning(str(e))
-                st.text(text)
-
-def show_translated(text):
-    if not in_language(text, language):
-        try:
-            text = translate(text, language, key)
-        except Exception as e:
-            st.warning(str(e))
-    st.markdown(text)
-
-
-# ---------- Chat (streaming) ----------
-messages = st.session_state.setdefault("messages", [])
-prompt = st.chat_input(placeholder,
-                       on_submit=lambda: st.session_state.update(page="chat"))
-
-if page == "chat":
-    for m in messages:
-        with st.chat_message(m["role"]):
-            show_translated(m["content"])
-            if m.get("sources"):
-                st.caption(f"{t['rule']}: {label(m['verdict'])} | {t['sources']}: " + ", ".join(m["sources"]))
-    if prompt:
-        messages.append({"role": "user", "content": prompt})
-        with st.chat_message("user"):
-            show_translated(prompt)
-        with st.chat_message("assistant"):
-            try:
-                search_q = prompt
-                with st.spinner(t["wait"]):
-                    if language != "English":
-                        search_q = get_llm("openai/gpt-oss-20b", key).invoke(
-                            f"Translate to English. Return only the translation:\n{prompt}").content
-                    docs = hybrid_retrieve(search_q, store, bm25, chunks, scheme_filter)
-                context = "\n\n".join(
-                    f"Source: {d.metadata['source']} [status={d.metadata['verification_status']}]\n{d.page_content}"
-                    for d in docs)
-                chain = ChatPromptTemplate.from_messages([
-                    ("system", SYSTEM_PROMPT),
-                    ("human", "Rule Check Result: {rule}\n\n<context>\n{context}\n</context>\n\nQuestion: {question}\n\n{order}"),
-                ]) | get_llm("openai/gpt-oss-120b", key) | StrOutputParser()
-                box = st.empty()
-                answer = box.write_stream(chain.stream({
-                    "language": language, "rule": str(check_pms(profile)),
-                    "context": context, "question": search_q, "order": ORDER[language]}))
-                if not in_language(answer, language):
-                    with st.spinner(t["wait"]):
-                        answer = translate(answer, language, key)
-                    box.markdown(answer)
-                sources = sorted({d.metadata["source"] for d in docs})
-                verdict = check_pms(profile)["verdict"]
-                st.caption(f"{t['rule']}: {label(verdict)} | {t['sources']}: " + ", ".join(sources))
-                messages.append({"role": "assistant", "content": answer, "sources": sources, "verdict": verdict})
-            except Exception as e:
-                st.error(f"Could not get an answer: {e}. Please try again.")
+def render():
+    user = current_user()
+    member_pages(user) if user else guest_pages()
