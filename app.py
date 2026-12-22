@@ -154,9 +154,24 @@ st.markdown(
 # ==========================================
 # CONSTANTS & MULTILINGUAL UI TEXT
 # ==========================================
-DATA_DIR = Path("ts_corpus")
-QUARANTINE_DIR = Path("ts_quarantine")
-PERSIST_DIR = "qdrant_ts_rag"
+BASE_DIR = Path(__file__).resolve().parent
+
+
+def resolve_corpus_dir(base_dir: Path) -> Path:
+    candidates = [
+        base_dir / "ts_govt_file",
+        base_dir / "ts_govt_file" / "ts_corpus",
+        base_dir / "ts_corpus",
+    ]
+    for path in candidates:
+        if path.exists() and path.is_dir():
+            return path
+    return base_dir / "ts_govt_file"
+
+
+DATA_DIR = resolve_corpus_dir(BASE_DIR)
+QUARANTINE_DIR = BASE_DIR / "ts_quarantine"
+PERSIST_DIR = str(BASE_DIR / "qdrant_ts_rag")
 COLLECTION_NAME = "telangana_schemes_2026_27"
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -278,21 +293,31 @@ def load_embedding_model():
 
 def load_ts_documents(data_dir: Path, quarantine_dir: Path) -> list[Document]:
     docs: list[Document] = []
-    paths = [p for p in data_dir.rglob("*") if p.suffix.lower() in {".pdf", ".md"}]
+    supported_exts = {".pdf", ".md", ".txt"}
+    paths = [
+        p
+        for p in data_dir.rglob("*")
+        if p.is_file() and p.suffix.lower() in supported_exts and not p.name.startswith("~$")
+    ]
     for path in paths:
-        if path.suffix.lower() == ".md":
+        if path.suffix.lower() in {".md", ".txt"}:
             text = path.read_text(encoding="utf-8", errors="ignore")
         else:
-            with fitz.open(path) as pdf:
-                text = "\n\n".join(
-                    f"[Page {i+1}]\n{page.get_text('text')}" for i, page in enumerate(pdf)
-                )
+            try:
+                with fitz.open(path) as pdf:
+                    text = "\n\n".join(
+                        f"[Page {i+1}]\n{page.get_text('text')}" for i, page in enumerate(pdf)
+                    )
+            except Exception:
+                continue
         if not text.strip():
             continue
 
         header_probe = f"{path.name}\n{text[:2000]}".lower()
         if any(re.search(pat, header_probe) for pat in QUARANTINE_PATTERNS):
-            shutil.move(str(path), str(quarantine_dir / path.name))
+            dest = quarantine_dir / path.name
+            if not dest.exists():
+                shutil.move(str(path), str(dest))
             continue
 
         lower = text.lower()
@@ -308,11 +333,12 @@ def load_ts_documents(data_dir: Path, quarantine_dir: Path) -> list[Document]:
             if "all_telangana_schemes_complete_guide" in path.name.lower()
             else "student_scholarship"
         )
+        rel_source = str(path.relative_to(data_dir)).replace("\\", "/")
         docs.append(
             Document(
                 page_content=text,
                 metadata={
-                    "source": path.name,
+                    "source": rel_source,
                     "state": "Telangana",
                     "academic_year": "2026-27",
                     "scheme_type": scheme_type,
@@ -339,8 +365,9 @@ def build_index():
         c.metadata["chunk_id"] = f"{c.metadata['source']}::{i}"
 
     embedding_model = load_embedding_model()
-    if Path(PERSIST_DIR).exists():
-        shutil.rmtree(PERSIST_DIR)
+    persist_path = Path(PERSIST_DIR)
+    if persist_path.exists():
+        shutil.rmtree(persist_path)
 
     vector_store = QdrantVectorStore.from_documents(
         documents=chunks,
@@ -453,12 +480,14 @@ with st.sidebar:
 
     st.divider()
     st.markdown("### 📤 Upload Scheme PDFs / MDs")
-    uploaded_files = st.file_uploader("Add documents to corpus", type=["pdf", "md"], accept_multiple_files=True)
+    uploaded_files = st.file_uploader("Add documents to corpus", type=["pdf", "md", "txt"], accept_multiple_files=True)
     if uploaded_files:
         for uf in uploaded_files:
             (DATA_DIR / uf.name).write_bytes(uf.read())
         build_index.clear()
         st.success(f"Added {len(uploaded_files)} file(s). Index refreshed!")
+
+    st.caption(f"Corpus folder: `{DATA_DIR.relative_to(BASE_DIR)}`")
 
     if st.button("🗑️ Clear Chat History"):
         st.session_state.messages = []
@@ -507,7 +536,10 @@ if not groq_api_key:
 
 vector_store, bm25, chunks = build_index()
 if vector_store is None:
-    st.warning("No Telangana scheme documents found in `ts_corpus/`. Please upload PDFs or Markdown files in the sidebar.")
+    st.warning(
+        f"No Telangana scheme documents found in `{DATA_DIR.relative_to(BASE_DIR)}/`. "
+        "Please upload PDFs or Markdown files in the sidebar."
+    )
     st.stop()
 
 if "messages" not in st.session_state:
