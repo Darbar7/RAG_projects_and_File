@@ -1,5 +1,0 @@
-.streamlit/secrets.toml
-qdrant_ts_rag/
-ts_quarantine/
-__pycache__/
-*.pyc
