@@ -7,7 +7,8 @@ import streamlit as st
 
 from services.auth_service import AuthService, AuthError
 from services.branding import apply_branding, render_hero, render_page_heading
-from services.i18n import LANG, CHIP_QUERIES
+from services.library import load_library
+from services.i18n import LANG, CHIP_QUERIES, GREETINGS, THANKS, REPLIES
 from services.rag_engine import RAGPipelineAdapter, transcribe_audio, synthesize_speech
 
 BASE_DIR = Path(__file__).parent
@@ -41,6 +42,10 @@ def init_state() -> None:
     for key, value in defaults.items():
         if key not in st.session_state:
             st.session_state[key] = value
+    if "library_loaded" not in st.session_state:
+        docs, chunks = load_library()
+        st.session_state.docs, st.session_state.chunks = list(docs), list(chunks)
+        st.session_state.library_loaded = True
 
 
 def go(page: str) -> None:
@@ -97,6 +102,12 @@ def index_files(files, jurisdiction: str) -> None:
 def answer_query(query: str) -> None:
     """Retrieve, generate and append one question/answer pair to the chat."""
     st.session_state.messages.append({"role": "user", "content": query})
+    words = " ".join(query.lower().strip(" .!?,").split())
+    if words in GREETINGS or words in THANKS:
+        kind = "greet" if words in GREETINGS else "thanks"
+        st.session_state.messages.append({"role": "assistant", "content": REPLIES[st.session_state.language][kind],
+                                          "sources": [], "grounded": None, "question": query})
+        return
     st.session_state.query_count += 1
     if not st.session_state.chunks:
         st.session_state.messages.append({"role": "assistant", "content": tr("no_docs"),
@@ -279,12 +290,13 @@ def render_account() -> None:
             st.session_state.auth_user = None
             st.session_state.history = []
             st.rerun()
+    elif not auth.channels():
+        st.info("Sign-in is coming soon. You can use chat, voice and document upload without an account.")
     else:
-        st.info("Guest Preview is available without an account. Account verification needs a configured email/SMS provider and Supabase.")
         mode = st.radio("Account action", ["Create account", "Sign in", "Forgot password"], horizontal=True)
         with st.form("auth_form"):
             name = st.text_input("Full name") if mode == "Create account" else ""
-            identifier_type = st.radio("Verification channel", ["Email", "Mobile"], horizontal=True)
+            identifier_type = st.radio("Verification channel", auth.channels(), horizontal=True)
             identifier = st.text_input("Email address" if identifier_type == "Email" else "Mobile number")
             password = st.text_input("Password", type="password")
             confirm = st.text_input("Confirm password", type="password") if mode == "Create account" else ""

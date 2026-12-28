@@ -43,19 +43,35 @@ class AuthService:
     OTP delivery uses SMTP for email or Twilio for SMS.
     """
 
+    MAX_OTP_ATTEMPTS = 5
+
     def __init__(self) -> None:
         self.url = _secret("SUPABASE_URL").rstrip("/")
         self.key = _secret("SUPABASE_SERVICE_ROLE_KEY")
         # Do not fail during app startup: Guest Preview must work without account secrets.
         # The first account action will show a clear configuration error instead.
 
+    def channels(self) -> list[str]:
+        """Sign-up channels that have everything they need in Secrets."""
+        if not (self.url and self.key):
+            return []
+        ready = []
+        if all(_secret(k) for k in ("SMTP_HOST", "SMTP_USERNAME", "SMTP_PASSWORD")):
+            ready.append("Email")
+        if all(_secret(k) for k in ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER")):
+            ready.append("Mobile")
+        return ready
+
     def _headers(self) -> dict[str, str]:
-        return {
+        headers = {
             "apikey": self.key,
-            "Authorization": f"Bearer {self.key}",
             "Content-Type": "application/json",
             "Prefer": "return=representation",
         }
+        # New sb_secret_ keys go in apikey only; legacy JWT keys also need Bearer.
+        if not self.key.startswith("sb_"):
+            headers["Authorization"] = f"Bearer {self.key}"
+        return headers
 
     def _request(self, method: str, path: str, **kwargs):
         if not self.url or not self.key:
@@ -143,6 +159,9 @@ class AuthService:
             raise AuthError("Could not send SMS OTP. Check Twilio credentials and destination permissions.") from exc
 
     def _send_code(self, user: dict, purpose: str) -> None:
+        sent_at = int(user.get("otp_expires_at") or 0) - 300
+        if int(time.time()) - sent_at < 60:
+            raise AuthError("Please wait a minute before requesting another code.")
         code = f"{secrets.randbelow(1_000_000):06d}"
         salt = secrets.token_bytes(16)
         code_hash = hashlib.pbkdf2_hmac("sha256", code.encode(), salt, 120_000).hex()
@@ -154,6 +173,7 @@ class AuthService:
                 "otp_hash": code_hash,
                 "otp_expires_at": int(time.time()) + 300,
                 "otp_purpose": purpose,
+                "otp_attempts": 0,
             },
         )
         channel = user["channel"]
@@ -193,7 +213,10 @@ class AuthService:
         identifier = self._normalise(identifier, channel)
         user = self._find(identifier)
         if user:
-            self._send_code(user, "password reset")
+            try:
+                self._send_code(user, "password reset")
+            except AuthError:
+                pass  # Same response for every address.
         # Avoid revealing whether an account exists.
         return None
 
@@ -203,6 +226,17 @@ class AuthService:
             raise AuthError("Invalid or expired verification code.")
         if user.get("otp_purpose") != purpose or int(user.get("otp_expires_at") or 0) < int(time.time()):
             raise AuthError("Verification code expired. Request a new code.")
+        attempts = int(user.get("otp_attempts") or 0)
+        if attempts >= self.MAX_OTP_ATTEMPTS:
+            raise AuthError("Too many wrong attempts. Request a new code.")
+        # Count the attempt first. Matching on the old value stops parallel guesses.
+        counted = self._request(
+            "PATCH", "app_users",
+            params={"id": f"eq.{user['id']}", "otp_attempts": f"eq.{attempts}"},
+            json={"otp_attempts": attempts + 1},
+        )
+        if not counted:
+            raise AuthError("Please try again.")
         salt = bytes.fromhex(user["otp_salt"])
         supplied = hashlib.pbkdf2_hmac("sha256", code.encode(), salt, 120_000).hex()
         if not hmac.compare_digest(supplied, user["otp_hash"]):

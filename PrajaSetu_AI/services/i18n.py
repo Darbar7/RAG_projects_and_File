@@ -65,6 +65,28 @@ EXTRA = {
 for _name, _strings in EXTRA.items():
     LANG[_name].update(_strings)
 
+GREETINGS = {
+    "hi", "hii", "hiii", "hello", "helo", "hey", "hai", "namaste", "namaskaram", "vanakkam",
+    "good morning", "good afternoon", "good evening", "hi there", "hello there",
+    "नमस्ते", "नमस्कार", "हाय", "हेलो", "నమస్తే", "నమస్కారం", "హాయ్", "హలో",
+}
+THANKS = {"thanks", "thank you", "thankyou", "धन्यवाद", "ధన్యవాదాలు"}
+
+REPLIES = {
+    "English": {
+        "greet": "Hello! 👋 I'm PrajaSetu AI. I can help you find Andhra Pradesh and Telangana schemes, scholarships and citizen services.\n\nAttach a scheme document with **+**, then ask me something like:\n- Who is eligible for this scholarship?\n- Which documents do I need?\n- How do I apply?",
+        "thanks": "You're welcome! Ask me anything else about a scheme or service.",
+    },
+    "हिन्दी": {
+        "greet": "नमस्ते! 👋 मैं प्रजासेतु AI हूँ। मैं आंध्र प्रदेश और तेलंगाना की योजनाएँ, छात्रवृत्तियाँ और नागरिक सेवाएँ खोजने में मदद करता हूँ।\n\n**+** से कोई योजना दस्तावेज़ जोड़ें, फिर पूछें:\n- इस छात्रवृत्ति के लिए कौन पात्र है?\n- कौन-से दस्तावेज़ चाहिए?\n- आवेदन कैसे करें?",
+        "thanks": "आपका स्वागत है! किसी और योजना या सेवा के बारे में पूछें।",
+    },
+    "తెలుగు": {
+        "greet": "నమస్కారం! 👋 నేను ప్రజాసేతు AI. ఆంధ్రప్రదేశ్, తెలంగాణ పథకాలు, స్కాలర్‌షిప్‌లు, పౌర సేవలను తెలుసుకోవడానికి సహాయం చేస్తాను.\n\n**+** తో ఒక పథకం పత్రాన్ని జోడించి, ఇలా అడగండి:\n- ఈ స్కాలర్‌షిప్‌కు ఎవరు అర్హులు?\n- ఏ పత్రాలు కావాలి?\n- ఎలా దరఖాస్తు చేయాలి?",
+        "thanks": "మీకు స్వాగతం! మరే పథకం లేదా సేవ గురించి అయినా అడగండి.",
+    },
+}
+
 # Search queries behind the six suggestion chips (same order as "chips").
 CHIP_QUERIES = [
     "Student scholarships: eligibility, documents and how to apply",

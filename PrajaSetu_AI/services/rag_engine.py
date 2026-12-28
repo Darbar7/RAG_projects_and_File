@@ -24,7 +24,20 @@ class RAGPipelineAdapter:
 
     CHUNK_SIZE = 1200
     OVERLAP = 180
-    MAX_CHUNKS = 4000
+    MAX_CHUNKS = 8000
+
+    STOPWORDS = frozenset(
+        "a an and are am be by can do does for from get how i in is it me my of on or "
+        "the to what when where which who whom whose why will with".split()
+    )
+
+    @staticmethod
+    def stem(word: str) -> str:
+        """So that eligible/eligibility and scholarship/scholarships match."""
+        if word.isascii() and len(word) > 4:
+            word = word.rstrip("s")
+            return word[:6] if len(word) > 6 else word
+        return word
 
     def __init__(self) -> None:
         self.gemini_key = _secret("GEMINI_API_KEY") or _secret("GOOGLE_API_KEY")
@@ -95,21 +108,26 @@ class RAGPipelineAdapter:
         return re.findall(r"[a-zA-Z0-9\u0900-\u097F\u0C00-\u0C7F]+", text.lower())
 
     def retrieve(self, query: str, state_filter: str = "BOTH", top_k: int = 8) -> list[dict]:
-        query_tokens = set(self.tokens(query))
-        if not query_tokens:
+        words = set(self.tokens(query))
+        terms = {self.stem(w) for w in (words - self.STOPWORDS) or words}
+        if not terms:
             return []
+        # BM25: rare words count more, and repeating one word stops adding much.
+        counted = [(p, Counter(self.stem(t) for t in self.tokens(p["text"]))) for p in st.session_state.chunks]
+        average = sum(sum(c.values()) for _, c in counted) / max(1, len(counted))
+        found = {t: sum(1 for _, c in counted if t in c) for t in terms}
+        weight = {t: math.log(1 + (len(counted) - n + .5) / (n + .5)) for t, n in found.items()}
         ranked = []
-        for passage in st.session_state.chunks:
+        for passage, counts in counted:
             if state_filter == "AP" and passage["state"] != "AP":
                 continue
             if state_filter == "TS" and passage["state"] != "TS":
                 continue
             if state_filter == "BOTH" and passage["state"] not in {"AP", "TS", "CENTRAL", "GENERAL"}:
                 continue
-            counts = Counter(self.tokens(passage["text"]))
-            overlap = sum(counts[token] for token in query_tokens)
-            coverage = len(query_tokens.intersection(counts)) / max(1, len(query_tokens))
-            score = overlap / math.sqrt(max(1, sum(counts.values()))) + coverage
+            length = sum(counts.values())
+            score = sum(weight[t] * counts[t] * 2.2 / (counts[t] + 1.2 * (.25 + .75 * length / max(1, average)))
+                        for t in terms if t in counts)
             if score > 0:
                 ranked.append({**passage, "score": score})
         ranked.sort(key=lambda item: item["score"], reverse=True)
@@ -119,6 +137,8 @@ class RAGPipelineAdapter:
             ts = [p for p in ranked if p["state"] == "TS"][:3]
             other = [p for p in ranked if p["state"] in {"CENTRAL", "GENERAL"}][:2]
             combined = ap + ts + other
+            combined += [p for p in ranked if p not in combined][: max(0, top_k - len(combined))]
+            combined.sort(key=lambda item: item["score"], reverse=True)
             return combined[:top_k] if combined else ranked[:top_k]
         return ranked[:top_k]
 

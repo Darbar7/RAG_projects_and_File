@@ -15,8 +15,12 @@ create table if not exists public.app_users (
     otp_hash text,
     otp_expires_at bigint,
     otp_purpose text,
+    otp_attempts int not null default 0,
     created_at timestamptz not null default now()
 );
 
 alter table public.app_users enable row level security;
 -- Do not add anon/authenticated policies for this table.
+
+-- For a table created by an earlier version of this file:
+alter table public.app_users add column if not exists otp_attempts int not null default 0;
