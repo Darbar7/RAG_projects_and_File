@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import logging
+import re
 from pathlib import Path
 
 import streamlit as st
@@ -14,12 +15,19 @@ REPO_DIR = APP_DIR.parent
 
 # (folder, jurisdiction). Add PDF, TXT or MD files to these folders and push.
 FOLDERS = [
+    (REPO_DIR / "AP AND TS" / "AP_AND_TS" / "AP", "AP"),
+    (REPO_DIR / "AP AND TS" / "AP_AND_TS" / "TS", "TS"),
     (REPO_DIR / "TS_GVT" / "ts_govt_file", "GENERAL"),
     (APP_DIR / "documents" / "AP", "AP"),
     (APP_DIR / "documents" / "TS", "TS"),
     (APP_DIR / "documents" / "CENTRAL", "CENTRAL"),
 ]
 TS_WORDS = ("telangana", "shaadi", "kalyana")
+# Other states' schemes are searched only with "All uploaded documents".
+OTHER_STATES = re.compile(
+    r"kerala|e-grantz|karnataka|\bssp\b|mahadbt|\bmp scholarship|\bup scholarship|\bcg scholarship|"
+    r"e-kalyan|svmcm|aikyashree|kanyashree|oasis"
+)
 
 
 class _File(io.BytesIO):
@@ -33,11 +41,15 @@ def load_library() -> tuple[list[dict], list[dict]]:
     docs, chunks, seen = [], [], set()
     for folder, default_state in FOLDERS:
         for path in sorted(folder.rglob("*")) if folder.is_dir() else []:
-            if path.suffix.lower() not in {".pdf", ".txt", ".md"} or path.name == "requirements.txt":
+            if path.suffix.lower() not in {".pdf", ".docx", ".txt", ".md"} or path.name == "requirements.txt" or "readme" in path.name.lower():
                 continue
             state = default_state
-            if state == "GENERAL" and any(word in path.name.lower() for word in TS_WORDS):
+            name = path.name.lower()
+            # A file about both states stays GENERAL.
+            if state == "GENERAL" and any(w in name for w in TS_WORDS) and not re.search(r"andhra|\bap\b", name):
                 state = "TS"
+            if OTHER_STATES.search(name) and "telangana" not in name:
+                state = "OTHER"
             try:
                 passages = []
                 for text, page in RAGPipelineAdapter.extract(_File(path)):

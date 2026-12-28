@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -99,6 +100,21 @@ def index_files(files, jurisdiction: str) -> None:
         st.warning("No readable text found. Scanned PDFs need OCR before upload.")
 
 
+def state_for(query: str) -> str:
+    """With "Both" selected, a state named in the question narrows the search."""
+    chosen = STATES[st.session_state.state_filter]
+    if chosen != "BOTH":
+        return chosen
+    text = query.lower()
+    ap = bool(re.search(r"\bap\b|andhra|ఆంధ్ర|आंध्र", text))
+    ts = bool(re.search(r"\b(ts|tg)\b|telangana|తెలంగాణ|तेलंगाना", text))
+    if ap != ts:
+        state = "AP" if ap else "TS"
+        if any(c["state"] == state for c in st.session_state.chunks):
+            return state
+    return chosen
+
+
 def answer_query(query: str) -> None:
     """Retrieve, generate and append one question/answer pair to the chat."""
     st.session_state.messages.append({"role": "user", "content": query})
@@ -115,7 +131,7 @@ def answer_query(query: str) -> None:
         return
     with st.spinner(tr("thinking")):
         engine = RAGPipelineAdapter()
-        sources = engine.retrieve(query, state_filter=STATES[st.session_state.state_filter])
+        sources = engine.retrieve(query, state_filter=state_for(query))
         language = (st.session_state.language
                     if st.session_state.response_language == "Selected interface language"
                     else "Document language")
@@ -177,7 +193,7 @@ def render_message(index: int, message: dict) -> None:
 
 def composer():
     return st.chat_input(tr("ask_short"), key="composer", accept_file="multiple",
-                         file_type=["pdf", "txt", "md"], accept_audio=True)
+                         file_type=["pdf", "docx", "txt", "md"], accept_audio=True)
 
 
 def render_filters() -> None:
@@ -238,7 +254,7 @@ def render_workspace() -> None:
     k3.metric("Questions", st.session_state.query_count)
     with st.container(border=True):
         selected = st.selectbox("Document jurisdiction", ["Andhra Pradesh (AP)", "Telangana (TS)", "Central Government", "General / Unknown"])
-        uploaded = st.file_uploader("Choose PDF, TXT or Markdown files", type=["pdf", "txt", "md"], accept_multiple_files=True)
+        uploaded = st.file_uploader("Choose PDF, Word, TXT or Markdown files", type=["pdf", "docx", "txt", "md"], accept_multiple_files=True)
         if st.button("Process and index documents", type="primary", disabled=not uploaded):
             index_files(uploaded, {"Andhra Pradesh (AP)": "AP", "Telangana (TS)": "TS",
                                    "Central Government": "CENTRAL", "General / Unknown": "GENERAL"}[selected])

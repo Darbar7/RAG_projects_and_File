@@ -4,6 +4,8 @@ import io
 import math
 import os
 import re
+import zipfile
+from xml.etree import ElementTree
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -24,11 +26,12 @@ class RAGPipelineAdapter:
 
     CHUNK_SIZE = 1200
     OVERLAP = 180
-    MAX_CHUNKS = 8000
+    MAX_CHUNKS = 20000
 
     STOPWORDS = frozenset(
         "a an and are am be by can do does for from get how i in is it me my of on or "
-        "the to what when where which who whom whose why will with".split()
+        "the to what when where which who whom whose why will with "
+        "list show tell give about please all".split()
     )
 
     @staticmethod
@@ -72,7 +75,13 @@ class RAGPipelineAdapter:
             return [(page.extract_text() or "", str(i + 1)) for i, page in enumerate(reader.pages)]
         if extension in {".txt", ".md"}:
             return [(raw.decode("utf-8", errors="replace"), "N/A")]
-        raise ValueError("Supported formats: PDF, TXT and MD.")
+        if extension == ".docx":
+            w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+            with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                tree = ElementTree.fromstring(archive.read("word/document.xml"))
+            lines = ("".join(t.text or "" for t in p.iter(w + "t")) for p in tree.iter(w + "p"))
+            return [("\n".join(line for line in lines if line), "N/A")]
+        raise ValueError("Supported formats: PDF, DOCX, TXT and MD.")
 
     def add_files(self, files: list[Any], selected_state: str) -> int:
         added = 0
