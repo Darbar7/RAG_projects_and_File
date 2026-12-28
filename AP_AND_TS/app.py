@@ -61,7 +61,8 @@ def queue_query(text: str) -> None:
 
 def render_sidebar() -> None:
     with st.sidebar:
-        st.image(str(MARK), width=110)
+        if Path(MARK).exists():
+            st.image(str(MARK), width=110)
         st.markdown("### PrajaSetu **:orange[AI]**")
         st.button(tr("new"), icon=":material/add:", type="primary",
                   use_container_width=True, on_click=new_chat)
