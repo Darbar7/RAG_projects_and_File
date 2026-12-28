@@ -116,8 +116,26 @@ class RAGPipelineAdapter:
     def tokens(text: str) -> list[str]:
         return re.findall(r"[a-zA-Z0-9\u0900-\u097F\u0C00-\u0C7F]+", text.lower())
 
+    def to_english(self, query: str) -> str:
+        """The documents are searched by words, so translate Hindi/Telugu questions first."""
+        if not self.gemini_key or not re.search(r"[\u0900-\u097F\u0C00-\u0C7F]", query):
+            return query
+        try:
+            response = requests.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent",
+                headers={"x-goog-api-key": self.gemini_key},
+                json={"contents": [{"parts": [{"text":
+                    "Translate this question into English. Reply with the translation only.\n" + query}]}]},
+                timeout=30,
+            )
+            response.raise_for_status()
+            return response.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+        except Exception as exc:
+            st.warning(f"Could not translate the question for search ({type(exc).__name__}).")
+            return query
+
     def retrieve(self, query: str, state_filter: str = "BOTH", top_k: int = 8) -> list[dict]:
-        words = set(self.tokens(query))
+        words = set(self.tokens(self.to_english(query)))
         terms = {self.stem(w) for w in (words - self.STOPWORDS) or words}
         if not terms:
             return []
@@ -154,8 +172,11 @@ class RAGPipelineAdapter:
     def generate_answer(self, query: str, passages: list[dict], language: str) -> tuple[str, bool]:
         if not passages:
             return (
-                "I could not find relevant information in the indexed documents. "
-                "Upload official scheme guidelines or broaden your question.",
+                {
+                    "हिन्दी": "दस्तावेज़ों में संबंधित जानकारी नहीं मिली। प्रश्न को थोड़ा बदलकर पूछें।",
+                    "తెలుగు": "పత్రాలలో సంబంధిత సమాచారం దొరకలేదు. ప్రశ్నను కొంచెం మార్చి అడగండి.",
+                }.get(language, "I could not find relevant information in the indexed documents. "
+                                "Upload official scheme guidelines or broaden your question."),
                 False,
             )
         context = "\n\n".join(
@@ -211,7 +232,7 @@ Provide a clear answer with headings where useful:
                 endpoint,
                 json={
                     "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                    "generationConfig": {"temperature": 0.15, "maxOutputTokens": 1800},
+                    "generationConfig": {"temperature": 0.15, "maxOutputTokens": 4000},
                 },
                 timeout=60,
             )
@@ -229,6 +250,7 @@ Provide a clear answer with headings where useful:
 def transcribe_audio(audio_bytes: bytes, language: str) -> str | None:
     api_key = _secret("GROQ_API_KEY")
     if not api_key:
+        st.error("GROQ_API_KEY is missing from Streamlit Secrets.")
         return None
     try:
         response = requests.post(
@@ -243,7 +265,9 @@ def transcribe_audio(audio_bytes: bytes, language: str) -> str | None:
         )
         response.raise_for_status()
         return response.json().get("text", "").strip() or None
-    except requests.RequestException:
+    except requests.RequestException as exc:
+        status = getattr(exc.response, "status_code", None)
+        st.error(f"Groq transcription failed: {status or type(exc).__name__}")
         return None
 
 
