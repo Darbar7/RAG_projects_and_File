@@ -38,7 +38,7 @@ def init_state() -> None:
         "messages": [], "history": [], "pending_query": None,
         "auth_user": None, "auth_pending": None,
         "response_language": "Selected interface language",
-        "page": "Home", "state_filter": "Both AP & Telangana",
+        "mic_round": 0, "page": "Home", "state_filter": "Both AP & Telangana",
     }
     for key, value in defaults.items():
         if key not in st.session_state:
@@ -160,7 +160,7 @@ def answer_query(query: str) -> None:
         answer, grounded = engine.generate_answer(query, sources, language)
     st.session_state.messages.append({"role": "assistant", "content": answer, "sources": sources,
                                       "grounded": grounded, "question": query,
-                                      "versions": {language: (answer, grounded)}})
+                                      "versions": {language: (answer, grounded)}, "autoplay": True})
     if st.session_state.auth_user:
         st.session_state.history.insert(0, {"time": datetime.now().strftime("%d %b %Y, %I:%M %p"),
                                             "question": query, "answer": answer[:2500]})
@@ -173,15 +173,25 @@ def handle_submission(value) -> None:
         code = STATES[st.session_state.state_filter]
         index_files(value.files, code if code in {"AP", "TS"} else "GENERAL")
     query = (value.text or "").strip()
-    if value.audio is not None:
-        with st.spinner("Transcribing your voice…"):
-            transcript = transcribe_audio(value.audio.getvalue(), st.session_state.language)
-        if transcript:
-            query = f"{query} {transcript}".strip()
-        else:
-            st.toast("Voice could not be transcribed. Check GROQ_API_KEY and your connection, or type the question.", icon="🎙️")
     if query:
         answer_query(query)
+
+
+def voice_input() -> None:
+    """Answer as soon as a recording stops, in the selected language."""
+    label = {"English": "🎙️ Ask by voice", "हिन्दी": "🎙️ बोलकर पूछें",
+             "తెలుగు": "🎙️ మాట్లాడి అడగండి"}[st.session_state.language]
+    audio = st.audio_input(label, key=f"mic_{st.session_state.mic_round}")
+    if audio is None:
+        return
+    st.session_state.mic_round += 1  # fresh recorder, so a clip is handled only once
+    with st.spinner("Transcribing your voice…"):
+        text = transcribe_audio(audio.getvalue(), st.session_state.language)
+    if not text:
+        st.toast("Voice could not be transcribed. Check GROQ_API_KEY, or type the question.", icon="🎙️")
+        return
+    answer_query(text)
+    st.rerun()
 
 
 def render_message(index: int, message: dict) -> None:
@@ -195,6 +205,10 @@ def render_message(index: int, message: dict) -> None:
         elif message["grounded"]:
             st.caption("✅ Answer generated from your documents.")
         st.markdown(message["content"])
+        if message.pop("autoplay", False):
+            speech = synthesize_speech(re.sub(r"[*#_`>|]", "", message["content"]), st.session_state.language)
+            if speech:
+                st.audio(speech, format="audio/mpeg", autoplay=True)
         if not message["sources"]:
             return
         with st.expander("📚 " + tr("sources")):
@@ -216,7 +230,7 @@ def render_message(index: int, message: dict) -> None:
 
 def composer():
     return st.chat_input(tr("ask_short"), key="composer", accept_file="multiple",
-                         file_type=["pdf", "docx", "txt", "md"], accept_audio=True)
+                         file_type=["pdf", "docx", "txt", "md"], accept_audio=False)
 
 
 def render_filters() -> None:
@@ -240,6 +254,7 @@ def render_home() -> None:
         render_hero(MARK, tr("greet"), tr("welcome_sub"))
         with st.container(key="hero_composer"):
             value = composer()
+        voice_input()
         render_filters()
         with st.container(key="chips", horizontal=True, horizontal_alignment="center"):
             for number, (label, query) in enumerate(zip(tr("chips"), CHIP_QUERIES)):
@@ -267,6 +282,7 @@ def render_home() -> None:
         handle_submission(value)
     for index in range(before, len(st.session_state.messages)):
         render_message(index, st.session_state.messages[index])
+    voice_input()
 
 
 def render_workspace() -> None:
