@@ -12,7 +12,10 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 import rag
 
 NAME = "PrajaSetu AI"
-LOGO = Path(__file__).parent / "logo.svg"
+FOLDER = Path(__file__).parent
+# Fall back to an emoji if an image was not uploaded with the app.
+LOGO = str(FOLDER / "logo.png") if (FOLDER / "logo.png").exists() else None
+ICON = str(FOLDER / "icon.png") if (FOLDER / "icon.png").exists() else "🎓"
 LANGUAGES = {"English": "en", "Telugu": "te", "Hindi": "hi"}
 def nature(sky, sun, far, near, water):
     """A hills-and-river landscape across the bottom of the page."""
@@ -34,7 +37,7 @@ THEMES = {
              "#1F2A30", "#F1F5F9", "#4ADE80"),
 }
 
-st.set_page_config(page_title=NAME, page_icon=str(LOGO), layout="centered")
+st.set_page_config(page_title=NAME, page_icon=ICON, layout="centered")
 
 
 def secret(name, default=""):
@@ -124,19 +127,20 @@ chats = st.session_state.setdefault("chats", [[]])
 st.session_state.setdefault("current", 0)
 
 with st.sidebar:
-    st.image(str(LOGO), width=72)
+    if LOGO:
+        st.image(LOGO, width="stretch")
     st.subheader(NAME)
-    if st.button("New chat", icon=":material/add:", use_container_width=True) and chats[st.session_state.current]:
+    if st.button("New chat", icon=":material/add:", width="stretch") and chats[st.session_state.current]:
         chats.append([])
         st.session_state.current = len(chats) - 1
     find = st.text_input("Search chats", placeholder="Search chats", label_visibility="collapsed",
                          icon=":material/search:").lower()
     for i in reversed(range(len(chats))):
         if chats[i] and find in " ".join(m["content"] for m in chats[i]).lower():
-            if st.button(chats[i][0]["content"][:32], key=f"chat{i}", use_container_width=True):
+            if st.button(chats[i][0]["content"][:32], key=f"chat{i}", width="stretch"):
                 st.session_state.current = i
     messages = chats[st.session_state.current]
-    with st.popover("Settings", use_container_width=True):
+    with st.popover("Settings", width="stretch"):
         theme = st.radio("Theme", list(THEMES), horizontal=True)
         size = st.select_slider("Text size", ["Small", "Medium", "Large"], value="Medium")
         language = st.selectbox("Answer language", list(LANGUAGES))
@@ -146,8 +150,9 @@ with st.sidebar:
 
 apply_theme(theme, {"Small": "0.9rem", "Medium": "1rem", "Large": "1.15rem"}[size])
 
-left, right = st.columns([1, 6], vertical_alignment="center")
-left.image(str(LOGO), width=72)
+left, right = st.columns([2, 5], vertical_alignment="center")
+if LOGO:
+    left.image(LOGO, width="stretch")
 right.title(NAME)
 st.write("Your guide to scholarships and government schemes in Andhra Pradesh and Telangana.")
 
@@ -168,11 +173,11 @@ if not messages:
             "Who can apply for post-matric scholarship?",
             "Which documents do I need?",
             "What is the family income limit?"]):
-        if col.button(example, use_container_width=True):
+        if col.button(example, width="stretch"):
             suggestion = example
 
 for m in messages:
-    with st.chat_message(m["role"], avatar=str(LOGO) if m["role"] == "assistant" else None):
+    with st.chat_message(m["role"], avatar=ICON if m["role"] == "assistant" else None):
         st.markdown(m["content"])
         if voice_reply and m.get("lang"):
             speak(m["content"], m["lang"])
@@ -197,7 +202,7 @@ if entry:
 if question:
     with st.chat_message("user"):
         st.markdown(question)
-    with st.chat_message("assistant", avatar=str(LOGO)):
+    with st.chat_message("assistant", avatar=ICON):
         try:
             # Documents are searched in English.
             query = question if question.isascii() else ask(
