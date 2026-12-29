@@ -178,7 +178,7 @@ with st.sidebar:
             st.rerun()
     choice = st.radio("State", ["Both", "Andhra Pradesh", "Telangana"])
     st.divider()
-    st.caption("Created by **DARBAR**, B.Tech graduate engineer")
+    st.caption("Designed and developed by **DARBAR**  \nB.Tech Graduate Engineer")
 
 apply_theme(theme, {"Small": "0.9rem", "Medium": "1rem", "Large": "1.15rem"}[size])
 
@@ -265,5 +265,3 @@ if question:
 # Rerun once so a new chat appears in the sidebar straight away.
 if st.session_state.pop("redraw", False):
     st.rerun()
-
-st.caption("PrajaSetu AI, created by DARBAR, B.Tech Mechanical Engineer graduate")

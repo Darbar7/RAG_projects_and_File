@@ -4,19 +4,36 @@ import random
 
 # sky top, sky bottom, sun, far hills, field 1, field 2, furrows, leaves, leaves light, ink
 PALETTES = {
-    "day":    ("#7CC4F5", "#E8F6FF", "#FFD34D", "#8DB7A4", "#A7C957", "#6A994E", "#4F772D", "#2D6A4F", "#40916C", "#26332B"),
+    "day":    ("#2F80ED", "#CDEFFF", "#FFD34D", "#6FA8C9", "#9BD64B", "#4FA83D", "#2F7D32", "#1F7A4D", "#5CC46A", "#26332B"),
     "sunset": ("#4C3A78", "#FDBA74", "#FFB703", "#8D6A8F", "#D4A24C", "#A9713B", "#7F4F24", "#3A5A40", "#588157", "#2B1D16"),
     "night":  ("#040B1A", "#16324F", "#E8EEF7", "#1B3A45", "#1F3D2B", "#152E21", "#0E2117", "#0F2A1D", "#183D2B", "#02070A"),
 }
 
 
 def tree(x, y, s, p):
-    leaves = "".join(
-        f"<circle cx='{dx}' cy='{dy}' r='{r}' fill='{c}'/>" for dx, dy, r, c in
-        [(-34, -95, 34, p[7]), (32, -98, 36, p[7]), (0, -128, 44, p[7]), (-12, -104, 34, p[8]),
-         (14, -136, 24, p[8]), (-28, -122, 18, p[8])])
-    return (f"<g transform='translate({x} {y}) scale({s})'><path d='M-10 0Q-4 -45 -9 -80H9Q4 -45 10 0Z' "
-            f"fill='#6B4226'/><path d='M0 -55L-28 -88M0 -65L26 -92' stroke='#6B4226' stroke-width='6'/>{leaves}</g>")
+    def blob(color, shapes, dy=0):
+        return "".join(f"<circle cx='{cx}' cy='{cy + dy}' r='{r}' fill='{color}'/>" for cx, cy, r in shapes)
+    crown = [(-38, -100, 34), (36, -102, 36), (0, -132, 46), (-6, -96, 36)]
+    shine = [(-42, -112, 18), (-12, -150, 22), (26, -122, 16)]
+    return (f"<g transform='translate({x} {y}) scale({s})'><path d='M-11 0Q-3 -45 -9 -85H9Q4 -45 12 0Z' fill='#7A4A2A'/>"
+            f"{blob(p[9], crown, 5)}{blob(p[7], crown)}{blob(p[8], shine)}</g>")
+
+
+def cloud(x, y, s, shade, light):
+    """A tall, two-tone cloud of the kind seen in anime skies."""
+    puffs = [(-110, 10, 48), (-55, -22, 68), (15, -48, 82), (85, -15, 62), (132, 14, 42)]
+    def draw(color, dx, dy, k):
+        return "".join(f"<circle cx='{cx + dx}' cy='{cy + dy}' r='{r * k:.0f}' fill='{color}'/>" for cx, cy, r in puffs)
+    return (f"<g transform='translate({x} {y}) scale({s})'>{draw(shade, 0, 8, 1)}{draw(light, -5, -3, .9)}"
+            f"<rect x='-140' y='18' width='300' height='36' rx='18' fill='{shade}'/></g>")
+
+
+def bird(x, y, s, seconds, ink):
+    """A bird that flaps its wings and drifts gently."""
+    up, down = "M-30 -14Q-13 -20 0 0Q13 -20 30 -14Q12 -8 0 7Q-12 -8 -30 -14Z", "M-30 8Q-13 -10 0 0Q13 -10 30 8Q12 2 0 9Q-12 2 -30 8Z"
+    return (f"<g transform='translate({x} {y}) scale({s})'><g><animateTransform attributeName='transform' type='translate' "
+            f"values='0 0;40 -12;0 0' dur='{seconds * 8}s' repeatCount='indefinite'/><path d='{up}' fill='{ink}'>"
+            f"<animate attributeName='d' values='{up};{down};{up}' dur='{seconds}s' repeatCount='indefinite'/></path></g></g>")
 
 
 def farmer(x, y, p):
@@ -38,21 +55,28 @@ def farmer(x, y, p):
 def background(mode):
     p = PALETTES[mode]
     rnd = random.Random(7)
-    sky = f"<defs><linearGradient id='s' x2='0' y2='1'><stop stop-color='{p[0]}'/><stop offset='.65' stop-color='{p[1]}'/></linearGradient></defs><rect width='1440' height='900' fill='url(#s)'/>"
-    sun = f"<circle cx='1180' cy='210' r='95' fill='{p[2]}' opacity='.18'/><circle cx='1180' cy='210' r='52' fill='{p[2]}'/>"
+    shade, light = {"day": ("#BFE0FA", "#FFFFFF"), "sunset": ("#E8849A", "#FFD9B0"), "night": ("#173457", "#27476E")}[mode]
+    svg = [f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 900' preserveAspectRatio='xMidYMax slice'>"
+           f"<defs><linearGradient id='s' x2='0' y2='1'><stop stop-color='{p[0]}'/><stop offset='.65' stop-color='{p[1]}'/></linearGradient>"
+           f"<radialGradient id='g'><stop offset='.2' stop-color='{p[2]}'/><stop offset='1' stop-color='{p[2]}' stop-opacity='0'/></radialGradient></defs>"
+           "<rect width='1440' height='900' fill='url(#s)'/>",
+           f"<circle cx='1180' cy='200' r='170' fill='url(#g)'/><circle cx='1180' cy='200' r='48' fill='{p[2]}'/>"]
     if mode == "night":
-        air = "".join(f"<circle cx='{rnd.randint(0, 1440)}' cy='{rnd.randint(0, 420)}' r='{rnd.choice([1, 1.5, 2])}' fill='#fff'/>" for _ in range(90))
-    else:
-        air = "".join(f"<g fill='#fff' opacity='.75'><ellipse cx='{x}' cy='{y}' rx='90' ry='22'/><circle cx='{x - 25}' cy='{y - 14}' r='30'/><circle cx='{x + 25}' cy='{y - 8}' r='24'/></g>" for x, y in [(260, 170), (760, 110), (1010, 300)])
-    birds = "".join(
-        f"<path transform='translate({x} {y}) scale({s})' d='M-22 -4Q-11 -16 0 0Q11 -16 22 -4Q10 -8 0 6Q-10 -8 -22 -4Z' fill='{p[9]}'/>"
-        for x, y, s in [(420, 230, 1.1), (470, 205, .8), (505, 250, .65), (900, 190, .9), (945, 215, .6), (1290, 330, .8)])
-    hills = (f"<path fill='{p[3]}' d='M0 560Q180 450 390 540T800 520T1180 500T1440 520V900H0Z'/>"
-             f"<path fill='{p[4]}' d='M0 610Q360 560 720 605T1440 590V900H0Z'/>"
-             f"<path fill='{p[5]}' d='M0 700Q420 660 860 705T1440 680V900H0Z'/>")
-    furrows = "".join(f"<path d='M{720 + i * 22} 700Q{720 + i * 80} 780 {720 + i * 170} 900' stroke='{p[6]}' stroke-width='7' fill='none' opacity='.7'/>" for i in range(-8, 9))
-    crops = "".join(f"<path d='M{x} {y}l-4 -12M{x} {y}v-15M{x} {y}l4 -12' stroke='{p[8]}' stroke-width='2'/>" for x, y in ((rnd.randint(0, 1440), rnd.randint(625, 690)) for _ in range(220)))
-    trees = "".join(tree(x, y, s, p) for x, y, s in [(310, 740, 1.3), (400, 670, .9), (470, 630, .55), (1375, 720, 1.45), (1270, 650, .8), (1190, 615, .5)])
-    svg = ("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 900' preserveAspectRatio='xMidYMax slice'>"
-           + sky + sun + air + birds + hills + crops + furrows + trees + farmer(1010, 722, p) + "</svg>")
-    return f'url("data:image/svg+xml;base64,{base64.b64encode(svg.encode()).decode()}") center bottom / cover fixed'
+        svg += [f"<circle cx='{rnd.randint(0, 1440)}' cy='{rnd.randint(0, 420)}' r='{rnd.choice([1, 1.5, 2.5])}' fill='#fff'/>" for _ in range(120)]
+    svg += [cloud(x, y, s, shade, light) for x, y, s in [(260, 400, 1.3), (1270, 420, 1.1), (700, 130, .6)]]
+    svg += [f"<path fill='{p[3]}' d='M0 560L190 430L330 520L520 410L760 560L1000 450L1180 540L1310 470L1440 530V900H0Z'/>",
+            f"<path fill='{p[9]}' opacity='.35' d='M0 600Q180 520 390 580T800 560T1180 545T1440 560V900H0Z'/>",
+            f"<path fill='{p[4]}' d='M0 610Q360 560 720 605T1440 590V900H0Z'/>",
+            f"<path fill='{p[5]}' d='M0 700Q420 660 860 705T1440 680V900H0Z'/>",
+            f"<path d='M560 603Q700 640 610 668T420 720' stroke='{shade}' stroke-width='22' fill='none' stroke-linecap='round'/>"]
+    svg += [f"<path d='M{720 + i * 22} 700Q{720 + i * 80} 780 {720 + i * 170} 900' stroke='{p[6]}' stroke-width='9' fill='none'/>" for i in range(-8, 9)]
+    for _ in range(260):
+        x, y = rnd.randint(0, 1440), rnd.randint(622, 695)
+        svg.append(f"<path d='M{x} {y}q-2 -9 -7 -13M{x} {y}v-17M{x} {y}q2 -9 7 -13' stroke='{p[8]}' stroke-width='2.5' fill='none'/>")
+    svg += [f"<circle cx='{rnd.randint(0, 1440)}' cy='{rnd.randint(640, 700)}' r='3.5' fill='{rnd.choice(['#FFF', '#FFD34D', '#FF8FAB'])}'/>" for _ in range(70)]
+    svg += [tree(x, y, s, p) for x, y, s in [(310, 740, 1.3), (400, 670, .9), (470, 630, .55), (1375, 720, 1.5), (1270, 650, .85), (1190, 615, .5)]]
+    # the flock sits below the page panel so it stays visible
+    svg += [bird(430, 465, 1.3, 1.1, p[9]), bird(535, 505, 1.0, .9, p[9]), bird(620, 455, .8, 1.0, p[9])]
+    svg.append(farmer(1010, 722, p) + "</svg>")
+    data = base64.b64encode("".join(svg).encode()).decode()
+    return f'url("data:image/svg+xml;base64,{data}") center bottom / cover fixed'
