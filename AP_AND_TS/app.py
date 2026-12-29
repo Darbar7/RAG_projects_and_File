@@ -11,14 +11,25 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 
 import rag
 
-NAME = "Vidya Mitra"
+NAME = "PrajaSetu AI"
 LOGO = Path(__file__).parent / "logo.svg"
 LANGUAGES = {"English": "en", "Telugu": "te", "Hindi": "hi"}
+def bridge(color):
+    """Faint bridge arches repeated along the bottom of the page."""
+    svg = (f"<svg xmlns='http://www.w3.org/2000/svg' width='360' height='180' fill='none' "
+           f"stroke='{color}' stroke-width='3' stroke-opacity='.16'>"
+           "<path d='M0 160Q180 -20 360 160M0 160H360M60 110V160M120 80V160M180 70V160"
+           "M240 80V160M300 110V160'/></svg>")
+    return f'url("data:image/svg+xml;base64,{base64.b64encode(svg.encode()).decode()}") repeat-x bottom'
+
+
 # background, panel, text, accent
 THEMES = {
-    "Default": ("linear-gradient(160deg,#ECFDF5,#F8FAFC 45%,#FEF3C7)", "#FFFFFF", "#12332F", "#0F766E"),
-    "Light": ("#FFFFFF", "#F3F4F6", "#111827", "#0F766E"),
-    "Dark": ("linear-gradient(160deg,#0B1F1D,#111827 60%,#1C1917)", "#1F2937", "#F3F4F6", "#2DD4BF"),
+    "Default": (bridge("#1E3A8A") + ",linear-gradient(180deg,#EFF6FF,#FFFFFF 55%,#FFEDD5)",
+                "#FFFFFF", "#172554", "#1E3A8A"),
+    "Light": ("#FFFFFF", "#F3F4F6", "#111827", "#1E3A8A"),
+    "Dark": (bridge("#7DD3FC") + ",linear-gradient(180deg,#0B1026,#111C44 60%,#1E1B4B)",
+             "#1B2550", "#F1F5F9", "#38BDF8"),
 }
 
 st.set_page_config(page_title=NAME, page_icon=str(LOGO), layout="centered")
@@ -49,6 +60,9 @@ def apply_theme(theme, size):
 .stButton button, [data-testid="stPopover"] button {{border:1px solid {accent};border-radius:12px;}}
 [data-testid="stChatMessage"] {{border-radius:16px;padding:1rem;}}
 [data-testid="stChatMessage"] p, [data-testid="stChatMessage"] li {{font-size:{size};}}
+[data-testid="stAudioInput"] * {{color:{text} !important;}}
+[data-testid="stAudioInput"] span, [data-testid="stAudioInput"] time,
+[data-testid="stAudioInputWaveformTimeCode"] {{background:transparent !important;}}
 </style>""", unsafe_allow_html=True)
 
 
