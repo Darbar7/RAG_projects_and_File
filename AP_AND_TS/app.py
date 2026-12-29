@@ -1,10 +1,10 @@
 import base64
-import io
+import json
 import os
 from pathlib import Path
 
 import streamlit as st
-from gtts import gTTS
+import streamlit.components.v1 as components
 from langchain_core.messages import HumanMessage
 from langchain_core.output_parsers import StrOutputParser
 from langchain_google_genai import ChatGoogleGenerativeAI
@@ -73,14 +73,22 @@ def transcribe(llm, wav):
     ])
 
 
-def speak(text, lang):
-    try:
-        audio = io.BytesIO()
-        clean = text.replace("*", "").replace("#", "").replace("|", " ")
-        gTTS(clean, lang=lang).write_to_fp(audio)
-        return audio.getvalue()
-    except Exception:
-        st.caption("Voice reply is unavailable right now.")
+def speak(text, lang, autoplay=False):
+    """Read text aloud with the browser's own voice, so no extra package is needed."""
+    clean = text.replace("*", "").replace("#", "").replace("|", " ")
+    data = json.dumps(clean).replace("<", "\\u003c")
+    show = getattr(st, "iframe", components.html)
+    show(f"""<button onclick="play()">Play answer</button>
+<button onclick="speechSynthesis.cancel()">Stop</button>
+<script>
+function play() {{
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance({data});
+  u.lang = "{lang}-IN";
+  speechSynthesis.speak(u);
+}}
+{"play();" if autoplay else ""}
+</script>""", height=40)
 
 
 def show_sources(sources):
@@ -135,8 +143,8 @@ if not messages:
 for m in messages:
     with st.chat_message(m["role"], avatar=str(LOGO) if m["role"] == "assistant" else None):
         st.markdown(m["content"])
-        if m.get("audio"):
-            st.audio(m["audio"], format="audio/mp3")
+        if voice_reply and m.get("lang"):
+            speak(m["content"], m["lang"])
         if show_src and m.get("sources"):
             show_sources(m["sources"])
 
@@ -169,12 +177,11 @@ if question:
         except Exception as e:
             st.error(f"Could not get an answer. Check the API key and quota, then ask again. ({e})")
         else:
-            audio = speak(answer, LANGUAGES[language]) if voice_reply else None
             sources = [(d.metadata["source_file"], d.metadata["page"],
                         d.metadata["state"], d.page_content) for d in docs]
-            if audio:
-                st.audio(audio, format="audio/mp3", autoplay=True)
+            if voice_reply:
+                speak(answer, LANGUAGES[language], autoplay=True)
             if show_src:
                 show_sources(sources)
             messages += [{"role": "user", "content": question},
-                         {"role": "assistant", "content": answer, "sources": sources, "audio": audio}]
+                         {"role": "assistant", "content": answer, "sources": sources, "lang": LANGUAGES[language]}]

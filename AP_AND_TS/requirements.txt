@@ -7,4 +7,3 @@ langchain-qdrant
 qdrant-client
 fastembed
 langchain-google-genai
-gttsgit
