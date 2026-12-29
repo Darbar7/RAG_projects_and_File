@@ -39,3 +39,21 @@ def list_answer(question, states):
         text += f"\n**{group}**\n" + "".join(f"- {n}\n" for n in names)
     return text + ("\nSome of these are older or proposed, and their current status may differ. "
                    "Type a scheme name to ask about eligibility, benefits or how to apply.")
+
+
+WELCOME = """Hello, welcome to **PrajaSetu AI**! 🙏
+
+I am your guide to government schemes and scholarships in Andhra Pradesh and Telangana. I can help you with:
+
+- Schemes and scholarships available to you
+- Eligibility and income limits
+- Required documents
+- How to apply
+
+What would you like to know today?"""
+
+
+def greeting_answer(question):
+    """The welcome message when the whole question is only a greeting."""
+    greeting = r"\s*(hi+|hii+|hello+|hey+|namaste|namaskaram|good (morning|afternoon|evening))( (there|sir|madam|prajasetu))?[\s!.,]*"
+    return WELCOME if re.fullmatch(greeting, question.lower()) else None

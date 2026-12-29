@@ -13,7 +13,7 @@ from langchain_core.output_parsers import StrOutputParser
 from langchain_google_genai import ChatGoogleGenerativeAI
 
 import rag
-from catalogue import list_answer
+from catalogue import greeting_answer, list_answer
 from scene import background
 
 NAME = "PrajaSetu AI"
@@ -242,7 +242,7 @@ if question:
             # Documents are searched in English.
             query = question if question.isascii() else ask(
                 llm, f"Translate to English. Return only the translation: {question}")
-            listing = list_answer(query, states) if language == "English" and not files else None
+            listing = greeting_answer(query) or list_answer(query, states) if language == "English" and not files else None
             docs = [] if listing else rag.retrieve(store, query, states)
             prompt = rag.make_prompt(query, states, docs) + f"\nWrite the answer in {language}."
             parts = [{"type": "text", "text": prompt}]
