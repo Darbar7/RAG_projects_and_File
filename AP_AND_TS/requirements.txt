@@ -2,9 +2,8 @@ streamlit>=1.45,<2
 pypdf>=5
 python-docx
 langchain-core
-langchain-community
 langchain-text-splitters
 langchain-qdrant
 qdrant-client
 fastembed
-langchain-google-genai
+langchain-google-genai  

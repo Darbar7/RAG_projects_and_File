@@ -4,8 +4,9 @@ import subprocess
 from pathlib import Path
 
 from docx import Document as DocxDocument
-from langchain_community.embeddings.fastembed import FastEmbedEmbeddings
+from fastembed import TextEmbedding
 from langchain_core.documents import Document
+from langchain_core.embeddings import Embeddings
 from langchain_qdrant import FastEmbedSparse, QdrantVectorStore, RetrievalMode
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from pypdf import PdfReader
@@ -41,6 +42,19 @@ Question:
 {question}
 
 Answer:"""
+
+
+class DenseEmbeddings(Embeddings):
+    """MiniLM through FastEmbed, without the langchain-community wrapper."""
+
+    def __init__(self):
+        self.model = TextEmbedding(model_name="sentence-transformers/all-MiniLM-L6-v2")
+
+    def embed_documents(self, texts):
+        return [vector.tolist() for vector in self.model.embed(texts)]
+
+    def embed_query(self, text):
+        return self.embed_documents([text])[0]
 
 
 def detect_state(path):
@@ -101,7 +115,7 @@ def build_store():
         return None, chunks, errors
     store = QdrantVectorStore.from_documents(
         chunks,
-        embedding=FastEmbedEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2"),
+        embedding=DenseEmbeddings(),
         sparse_embedding=FastEmbedSparse(model_name="Qdrant/bm25"),
         retrieval_mode=RetrievalMode.HYBRID,
         location=":memory:",
