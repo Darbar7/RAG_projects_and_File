@@ -178,7 +178,7 @@ with st.sidebar:
             st.rerun()
     choice = st.radio("State", ["Both", "Andhra Pradesh", "Telangana"])
     st.divider()
-    st.caption("Designed and developed by **DARBAR**  \nB.Tech Graduate Engineer")
+    st.caption("**Darbar** | Creator of PrajaSetu AI  \nB.Tech Graduate Engineer")
 
 apply_theme(theme, {"Small": "0.9rem", "Medium": "1rem", "Large": "1.15rem"}[size])
 
