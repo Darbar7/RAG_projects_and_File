@@ -28,7 +28,11 @@ Rules:
    benefits, documents and application processes whenever available.
 6. Mention the source filename and page number.
 7. If information for a requested state is missing, clearly mention it.
-8. If the question is about something else, or the context does not answer it, do not
+8. A short or broad request such as "schemes", "AP schemes" or "scholarships" is on
+   topic, even with spelling mistakes. Never refuse it. List the schemes or scholarships
+   named in the context, grouped by state, with one line on each, then ask which one the
+   person wants to know more about. Say that this is not the complete list.
+   If the question is about something else, or the context does not answer it, do not
    answer from general knowledge. Reply warmly in your own short words, in the answer
    language, along these lines: "I don't have information on that yet. I can help you with
    AP and Telangana scholarships and schemes, such as eligibility, income limits, required
@@ -129,11 +133,19 @@ def build_store():
     return store, chunks, errors
 
 
+BROAD = re.compile(r"sc[a-z]{0,4}m|schol|yojana|welfare", re.I)
+
+
 def retrieve(store, question, states):
+    k = 5
+    # A few words like "ap schemes" match poorly, so search with fuller wording.
+    if len(question.split()) <= 5 and BROAD.search(question):
+        k = 12
+        question += ". Names of government welfare schemes and scholarships, benefits and eligibility"
     docs = []
     for state in states:
         only = Filter(must=[FieldCondition(key="metadata.state", match=MatchValue(value=state))])
-        docs += store.similarity_search(question, k=5, filter=only)
+        docs += store.similarity_search(question, k=k, filter=only)
     return docs
 
 
