@@ -1,0 +1,125 @@
+"""Same RAG pipeline as the notebook: load, clean, chunk, hybrid Qdrant, Gemini."""
+import re
+import subprocess
+from pathlib import Path
+
+from docx import Document as DocxDocument
+from langchain_community.embeddings.fastembed import FastEmbedEmbeddings
+from langchain_core.documents import Document
+from langchain_qdrant import FastEmbedSparse, QdrantVectorStore, RetrievalMode
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from pypdf import PdfReader
+from qdrant_client.models import FieldCondition, Filter, MatchValue
+
+DATA = Path(__file__).parent / "data"
+
+PROMPT = """You are an AP and Telangana Scholarships and Government Schemes
+Assistance Chatbot.
+
+Answer the user's question using ONLY the provided context.
+
+Rules:
+1. Do not use outside information.
+2. Do not invent scholarship rules or eligibility criteria.
+3. Clearly distinguish Andhra Pradesh (AP) and Telangana (TS).
+4. Never mix the eligibility conditions of the two states.
+5. Mention scholarship names, eligibility, income limits, categories,
+   benefits, documents and application processes whenever available.
+6. Mention the source filename and page number.
+7. If information for a requested state is missing, clearly mention it.
+8. If the answer is unavailable, say: "I couldn't find this information in
+   the provided scholarship and government scheme documents."
+9. Use simple, student-friendly language.
+10. Mention the academic year when available.
+
+State(s) to answer for: {states}
+
+Context:
+{context}
+
+Question:
+{question}
+
+Answer:"""
+
+
+def detect_state(path):
+    for part in (p.upper().strip() for p in path.relative_to(DATA).parts[:-1]):
+        if part == "AP" or part.startswith("AP_") or "ANDHRA PRADESH" in part:
+            return "AP"
+        if part == "TS" or part.startswith("TS_") or "TELANGANA" in part:
+            return "TS"
+    return "UNKNOWN"
+
+
+def read_file(path):
+    """Return (page, text) pairs for one file."""
+    ext = path.suffix.lower()
+    if ext == ".pdf":
+        return [(i, p.extract_text() or "") for i, p in enumerate(PdfReader(str(path)).pages, 1)]
+    if ext == ".docx":
+        doc = DocxDocument(str(path))
+        lines = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
+        for table in doc.tables:
+            for row in table.rows:
+                line = " | ".join(c.text.strip() for c in row.cells)
+                if line.strip(" |"):
+                    lines.append(line)
+        return [("N/A", "\n".join(lines))]
+    if ext == ".doc":
+        result = subprocess.run(["antiword", str(path)], capture_output=True, text=True, check=True)
+        return [("N/A", result.stdout)]
+    return []
+
+
+def clean(text):
+    text = re.sub(r"(?m)^\s*\d+\s*$", "", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return re.sub(r"[ \t]+", " ", text).strip()
+
+
+def load_chunks():
+    docs, errors = [], []
+    for path in sorted(DATA.rglob("*")):
+        if not path.is_file():
+            continue
+        try:
+            for page, text in read_file(path):
+                if clean(text):
+                    docs.append(Document(page_content=clean(text), metadata={
+                        "source_file": path.name, "state": detect_state(path), "page": page}))
+        except Exception as e:
+            errors.append(f"{path.name}: {e}")
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size=1000, chunk_overlap=200, separators=["\n\n", "\n", ". ", " ", ""])
+    return splitter.split_documents(docs), errors
+
+
+def build_store():
+    chunks, errors = load_chunks()
+    if not chunks:
+        return None, chunks, errors
+    store = QdrantVectorStore.from_documents(
+        chunks,
+        embedding=FastEmbedEmbeddings(model_name="sentence-transformers/all-MiniLM-L6-v2"),
+        sparse_embedding=FastEmbedSparse(model_name="Qdrant/bm25"),
+        retrieval_mode=RetrievalMode.HYBRID,
+        location=":memory:",
+        collection_name="ap_ts_hybrid",
+    )
+    return store, chunks, errors
+
+
+def retrieve(store, question, states):
+    docs = []
+    for state in states:
+        only = Filter(must=[FieldCondition(key="metadata.state", match=MatchValue(value=state))])
+        docs += store.similarity_search(question, k=5, filter=only)
+    return docs
+
+
+def make_prompt(question, states, docs):
+    context = "\n\n---\n\n".join(
+        f"State: {d.metadata['state']}\nSource: {d.metadata['source_file']}\n"
+        f"Page: {d.metadata['page']}\n\nContent:\n{d.page_content}" for d in docs)
+    return PROMPT.format(states=", ".join(states), context=context, question=question)
