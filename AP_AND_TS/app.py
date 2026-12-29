@@ -14,22 +14,24 @@ import rag
 NAME = "PrajaSetu AI"
 LOGO = Path(__file__).parent / "logo.svg"
 LANGUAGES = {"English": "en", "Telugu": "te", "Hindi": "hi"}
-def bridge(color):
-    """Faint bridge arches repeated along the bottom of the page."""
-    svg = (f"<svg xmlns='http://www.w3.org/2000/svg' width='360' height='180' fill='none' "
-           f"stroke='{color}' stroke-width='3' stroke-opacity='.16'>"
-           "<path d='M0 160Q180 -20 360 160M0 160H360M60 110V160M120 80V160M180 70V160"
-           "M240 80V160M300 110V160'/></svg>")
-    return f'url("data:image/svg+xml;base64,{base64.b64encode(svg.encode()).decode()}") repeat-x bottom'
+def nature(sky, sun, far, near, water):
+    """A hills-and-river landscape across the bottom of the page."""
+    svg = ("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 420' preserveAspectRatio='xMidYMax slice'>"
+           f"<circle cx='1160' cy='120' r='52' fill='{sun}'/>"
+           f"<path fill='{far}' d='M0 270Q220 130 470 250T900 220T1440 190V420H0Z'/>"
+           f"<path fill='{near}' d='M0 330Q260 240 560 340T1100 300T1440 320V420H0Z'/>"
+           f"<path fill='{water}' d='M0 385Q360 355 720 388T1440 378V420H0Z'/></svg>")
+    data = base64.b64encode(svg.encode()).decode()
+    return f'url("data:image/svg+xml;base64,{data}") center bottom / 100% 55% no-repeat, {sky}'
 
 
 # background, panel, text, accent
 THEMES = {
-    "Default": (bridge("#1E3A8A") + ",linear-gradient(180deg,#EFF6FF,#FFFFFF 55%,#FFEDD5)",
-                "#FFFFFF", "#172554", "#1E3A8A"),
-    "Light": ("#FFFFFF", "#F3F4F6", "#111827", "#1E3A8A"),
-    "Dark": (bridge("#7DD3FC") + ",linear-gradient(180deg,#0B1026,#111C44 60%,#1E1B4B)",
-             "#1B2550", "#F1F5F9", "#38BDF8"),
+    "Default": (nature("linear-gradient(180deg,#BAE6FD,#F0FDF4 70%)", "#FBBF24", "#BBF7D0", "#86EFAC", "#7DD3FC"),
+                "#FFFFFF", "#14321F", "#15803D"),
+    "Light": ("#FFFFFF", "#F3F4F6", "#111827", "#15803D"),
+    "Dark": (nature("linear-gradient(180deg,#07111F,#132A3A 75%)", "#E2E8F0", "#14392F", "#0D2B22", "#0B3048"),
+             "#1F2A30", "#F1F5F9", "#4ADE80"),
 }
 
 st.set_page_config(page_title=NAME, page_icon=str(LOGO), layout="centered")
@@ -63,6 +65,12 @@ def apply_theme(theme, size):
 [data-testid="stAudioInput"] * {{color:{text} !important;}}
 [data-testid="stAudioInput"] span, [data-testid="stAudioInput"] time,
 [data-testid="stAudioInputWaveformTimeCode"] {{background:transparent !important;}}
+[data-testid="stChatInput"] > div {{border-radius:26px;box-shadow:0 8px 24px rgba(0,0,0,.18);}}
+[data-testid="stChatInput"] button {{color:{text};}}
+[data-testid="stChatInputSubmitButton"] {{background:#C2603C !important;color:#fff !important;border-radius:12px;}}
+[data-testid="stTextInput"] input, [data-testid="stTextInput"] div[data-baseweb] {{background:{panel};color:{text};}}
+[data-testid="stTextInput"] div {{background-color:{panel} !important;color:{text};}}
+[data-testid="stTextInput"] input::placeholder {{color:{text};-webkit-text-fill-color:{text};opacity:.6;}}
 </style>""", unsafe_allow_html=True)
 
 
@@ -112,13 +120,22 @@ def show_sources(sources):
             st.caption(text)
 
 
-messages = st.session_state.setdefault("messages", [])
+chats = st.session_state.setdefault("chats", [[]])
+st.session_state.setdefault("current", 0)
 
 with st.sidebar:
     st.image(str(LOGO), width=72)
     st.subheader(NAME)
-    if st.button("New chat", use_container_width=True):
-        messages.clear()
+    if st.button("New chat", icon=":material/add:", use_container_width=True) and chats[st.session_state.current]:
+        chats.append([])
+        st.session_state.current = len(chats) - 1
+    find = st.text_input("Search chats", placeholder="Search chats", label_visibility="collapsed",
+                         icon=":material/search:").lower()
+    for i in reversed(range(len(chats))):
+        if chats[i] and find in " ".join(m["content"] for m in chats[i]).lower():
+            if st.button(chats[i][0]["content"][:32], key=f"chat{i}", use_container_width=True):
+                st.session_state.current = i
+    messages = chats[st.session_state.current]
     with st.popover("Settings", use_container_width=True):
         theme = st.radio("Theme", list(THEMES), horizontal=True)
         size = st.select_slider("Text size", ["Small", "Medium", "Large"], value="Medium")
@@ -162,20 +179,20 @@ for m in messages:
         if show_src and m.get("sources"):
             show_sources(m["sources"])
 
-recording = st.audio_input("Ask by voice")
-question = st.chat_input("Ask about a scholarship or scheme") or suggestion
+entry = st.chat_input("Ask about a scholarship or scheme", accept_file=True,
+                      file_type=["pdf", "png", "jpg", "jpeg"], accept_audio=True)
 llm = get_llm(api_key)
-
-# A recording stays in the widget across reruns, so handle each one once.
-if recording and not question:
-    wav = recording.getvalue()
-    if hash(wav) != st.session_state.get("last_audio"):
+question, files = suggestion, []
+if entry:
+    question, files = entry.text, entry.files
+    if entry.audio:
         try:
             with st.spinner("Listening"):
-                question = transcribe(llm, wav)
-            st.session_state.last_audio = hash(wav)
+                question = f"{question} {transcribe(llm, entry.audio.getvalue())}".strip()
         except Exception as e:
             st.error(f"Could not understand the recording. Record it again. ({e})")
+    if files and not question:
+        question = "Which scholarships could this document be relevant to?"
 
 if question:
     with st.chat_message("user"):
@@ -187,7 +204,12 @@ if question:
                 llm, f"Translate to English. Return only the translation: {question}")
             docs = rag.retrieve(store, query, states)
             prompt = rag.make_prompt(query, states, docs) + f"\nWrite the answer in {language}."
-            answer = st.write_stream((llm | StrOutputParser()).stream(prompt))
+            parts = [{"type": "text", "text": prompt}]
+            if files:
+                parts[0]["text"] += "\nThe student also attached a file. Use it only for details about the student."
+                parts += [{"type": "media", "mime_type": f.type,
+                           "data": base64.b64encode(f.getvalue()).decode()} for f in files]
+            answer = st.write_stream((llm | StrOutputParser()).stream([HumanMessage(content=parts)]))
         except Exception as e:
             st.error(f"Could not get an answer. Check the API key and quota, then ask again. ({e})")
         else:
@@ -199,3 +221,8 @@ if question:
                 show_sources(sources)
             messages += [{"role": "user", "content": question},
                          {"role": "assistant", "content": answer, "sources": sources, "lang": LANGUAGES[language]}]
+            st.session_state.redraw = True
+
+# Rerun once so a new chat appears in the sidebar straight away.
+if st.session_state.pop("redraw", False):
+    st.rerun()
