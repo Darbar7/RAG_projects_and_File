@@ -1,8 +1,11 @@
 import base64
+import asyncio
 import json
 import os
+import re
 from pathlib import Path
 
+import edge_tts
 import streamlit as st
 import streamlit.components.v1 as components
 from langchain_core.messages import HumanMessage
@@ -10,6 +13,7 @@ from langchain_core.output_parsers import StrOutputParser
 from langchain_google_genai import ChatGoogleGenerativeAI
 
 import rag
+from scene import background
 
 NAME = "PrajaSetu AI"
 FOLDER = Path(__file__).parent
@@ -17,24 +21,20 @@ FOLDER = Path(__file__).parent
 LOGO = str(FOLDER / "logo.png") if (FOLDER / "logo.png").exists() else None
 ICON = str(FOLDER / "icon.png") if (FOLDER / "icon.png").exists() else "🎓"
 LANGUAGES = {"English": "en", "Telugu": "te", "Hindi": "hi"}
-def nature(sky, sun, far, near, water):
-    """A hills-and-river landscape across the bottom of the page."""
-    svg = ("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 420' preserveAspectRatio='xMidYMax slice'>"
-           f"<circle cx='1160' cy='120' r='52' fill='{sun}'/>"
-           f"<path fill='{far}' d='M0 270Q220 130 470 250T900 220T1440 190V420H0Z'/>"
-           f"<path fill='{near}' d='M0 330Q260 240 560 340T1100 300T1440 320V420H0Z'/>"
-           f"<path fill='{water}' d='M0 385Q360 355 720 388T1440 378V420H0Z'/></svg>")
-    data = base64.b64encode(svg.encode()).decode()
-    return f'url("data:image/svg+xml;base64,{data}") center bottom / 100% 55% no-repeat, {sky}'
-
-
 # background, panel, text, accent
 THEMES = {
-    "Default": (nature("linear-gradient(180deg,#BAE6FD,#F0FDF4 70%)", "#FBBF24", "#BBF7D0", "#86EFAC", "#7DD3FC"),
-                "#FFFFFF", "#14321F", "#15803D"),
-    "Light": ("#FFFFFF", "#F3F4F6", "#111827", "#15803D"),
-    "Dark": (nature("linear-gradient(180deg,#07111F,#132A3A 75%)", "#E2E8F0", "#14392F", "#0D2B22", "#0B3048"),
-             "#1F2A30", "#F1F5F9", "#4ADE80"),
+    "Default": (background("day"), "#FFFFFF", "#10261A", "#15803D"),
+    "Light": ("linear-gradient(#FFFFFFB8,#FFFFFFB8) fixed," + background("day"), "#F8FAFC", "#111827", "#15803D"),
+    "Sunset": (background("sunset"), "#FFF7ED", "#3B1D0F", "#C2410C"),
+    "Dark": (background("night"), "#17222B", "#F1F5F9", "#4ADE80"),
+}
+# voice name -> Microsoft neural voice id, for each answer language
+VOICES = {
+    "English": {"Neerja (India, female)": "en-IN-NeerjaNeural", "Prabhat (India, male)": "en-IN-PrabhatNeural",
+                "Jenny (US, female)": "en-US-JennyNeural", "Guy (US, male)": "en-US-GuyNeural",
+                "Sonia (UK, female)": "en-GB-SoniaNeural", "Ryan (UK, male)": "en-GB-RyanNeural"},
+    "Telugu": {"Shruti (female)": "te-IN-ShrutiNeural", "Mohan (male)": "te-IN-MohanNeural"},
+    "Hindi": {"Swara (female)": "hi-IN-SwaraNeural", "Madhur (male)": "hi-IN-MadhurNeural"},
 }
 
 st.set_page_config(page_title=NAME, page_icon=ICON, layout="centered")
@@ -52,7 +52,9 @@ def secret(name, default=""):
 def apply_theme(theme, size):
     bg, panel, text, accent = THEMES[theme]
     st.markdown(f"""<style>
-.stApp {{background:{bg};background-attachment:fixed;color:{text};}}
+.stApp {{background:{bg};color:{text};}}
+[data-testid="stMainBlockContainer"] {{background:color-mix(in srgb, {panel} 82%, transparent);border-radius:24px;
+margin-top:3.5rem;padding:1.5rem 2rem 2rem;backdrop-filter:blur(6px);box-shadow:0 12px 40px rgba(0,0,0,.18);}}
 [data-testid="stHeader"], [data-testid="stBottom"] > div,
 [data-testid="stBottomBlockContainer"] {{background:transparent;}}
 [data-testid="stSidebar"], [data-testid="stChatMessage"], [data-testid="stExpander"] details,
@@ -116,6 +118,26 @@ function play() {{
 </script>""", height=40)
 
 
+@st.cache_data(show_spinner="Preparing the voice", max_entries=50)
+def neural_audio(text, voice, speed):
+    async def collect():
+        audio = b""
+        async for part in edge_tts.Communicate(text, voice, rate=f"{speed:+d}%").stream():
+            if part["type"] == "audio":
+                audio += part["data"]
+        return audio
+    return asyncio.run(collect())
+
+
+def read_aloud(text, lang, voice, speed, autoplay=False):
+    """Neural voice first; the browser's own voice if that service fails."""
+    clean = re.sub(r"https?://\S+|[*#|`_>]", " ", text)
+    try:
+        st.audio(neural_audio(clean, voice, speed), format="audio/mp3", autoplay=autoplay)
+    except Exception:
+        speak(text, lang, autoplay)
+
+
 def show_sources(sources):
     with st.expander("Sources"):
         for name, page, state, text in sources:
@@ -133,6 +155,8 @@ with st.sidebar:
     if st.button("New chat", icon=":material/add:", width="stretch") and chats[st.session_state.current]:
         chats.append([])
         st.session_state.current = len(chats) - 1
+    if st.button("Clear chat", icon=":material/delete:", width="stretch"):
+        chats[st.session_state.current].clear()
     find = st.text_input("Search chats", placeholder="Search chats", label_visibility="collapsed",
                          icon=":material/search:").lower()
     for i in reversed(range(len(chats))):
@@ -145,15 +169,25 @@ with st.sidebar:
         size = st.select_slider("Text size", ["Small", "Medium", "Large"], value="Medium")
         language = st.selectbox("Answer language", list(LANGUAGES))
         voice_reply = st.toggle("Read answers aloud")
+        voice = VOICES[language][st.selectbox("Voice", list(VOICES[language]))]
+        speed = st.slider("Reading speed (%)", -30, 30, -5, step=5)
         show_src = st.toggle("Show sources", value=True)
+        if st.button("Delete all chats", width="stretch"):
+            chats[:] = [[]]
+            st.session_state.current = 0
+            st.rerun()
     choice = st.radio("State", ["Both", "Andhra Pradesh", "Telangana"])
+    st.divider()
+    st.caption("Created by **DARBAR**, B.Tech graduate engineer")
 
 apply_theme(theme, {"Small": "0.9rem", "Medium": "1rem", "Large": "1.15rem"}[size])
 
-left, right = st.columns([2, 5], vertical_alignment="center")
+left, right, map_col = st.columns([2, 5, 1.6], vertical_alignment="center")
 if LOGO:
     left.image(LOGO, width="stretch")
 right.title(NAME)
+if (FOLDER / "map.svg").exists():
+    map_col.image((FOLDER / "map.svg").read_text(), width="stretch")
 st.write("Your guide to scholarships and government schemes in Andhra Pradesh and Telangana.")
 
 api_key = secret("GOOGLE_API_KEY")
@@ -180,7 +214,7 @@ for m in messages:
     with st.chat_message(m["role"], avatar=ICON if m["role"] == "assistant" else None):
         st.markdown(m["content"])
         if voice_reply and m.get("lang"):
-            speak(m["content"], m["lang"])
+            read_aloud(m["content"], m["lang"], voice, speed)
         if show_src and m.get("sources"):
             show_sources(m["sources"])
 
@@ -221,7 +255,7 @@ if question:
             sources = [(d.metadata["source_file"], d.metadata["page"],
                         d.metadata["state"], d.page_content) for d in docs]
             if voice_reply:
-                speak(answer, LANGUAGES[language], autoplay=True)
+                read_aloud(answer, LANGUAGES[language], voice, speed, autoplay=True)
             if show_src:
                 show_sources(sources)
             messages += [{"role": "user", "content": question},
@@ -231,3 +265,5 @@ if question:
 # Rerun once so a new chat appears in the sidebar straight away.
 if st.session_state.pop("redraw", False):
     st.rerun()
+
+st.caption("PrajaSetu AI, created by DARBAR, B.Tech Mechanical Engineer graduate")

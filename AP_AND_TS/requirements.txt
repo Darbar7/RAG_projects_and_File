@@ -7,3 +7,4 @@ langchain-qdrant
 qdrant-client
 fastembed
 langchain-google-genai
+edge-tts>=7
