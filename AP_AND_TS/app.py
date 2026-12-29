@@ -13,6 +13,7 @@ from langchain_core.output_parsers import StrOutputParser
 from langchain_google_genai import ChatGoogleGenerativeAI
 
 import rag
+from catalogue import list_answer
 from scene import background
 
 NAME = "PrajaSetu AI"
@@ -241,14 +242,19 @@ if question:
             # Documents are searched in English.
             query = question if question.isascii() else ask(
                 llm, f"Translate to English. Return only the translation: {question}")
-            docs = rag.retrieve(store, query, states)
+            listing = list_answer(query, states) if language == "English" and not files else None
+            docs = [] if listing else rag.retrieve(store, query, states)
             prompt = rag.make_prompt(query, states, docs) + f"\nWrite the answer in {language}."
             parts = [{"type": "text", "text": prompt}]
             if files:
                 parts[0]["text"] += "\nThe student also attached a file. Use it only for details about the student."
                 parts += [{"type": "media", "mime_type": f.type,
                            "data": base64.b64encode(f.getvalue()).decode()} for f in files]
-            answer = st.write_stream((llm | StrOutputParser()).stream([HumanMessage(content=parts)]))
+            if listing:
+                st.markdown(listing)
+                answer = listing
+            else:
+                answer = st.write_stream((llm | StrOutputParser()).stream([HumanMessage(content=parts)]))
         except Exception as e:
             st.error(f"Could not get an answer. Check the API key and quota, then ask again. ({e})")
         else:
@@ -256,7 +262,7 @@ if question:
                         d.metadata["state"], d.page_content) for d in docs]
             if voice_reply:
                 read_aloud(answer, LANGUAGES[language], voice, speed, autoplay=True)
-            if show_src:
+            if show_src and sources:
                 show_sources(sources)
             messages += [{"role": "user", "content": question},
                          {"role": "assistant", "content": answer, "sources": sources, "lang": LANGUAGES[language]}]

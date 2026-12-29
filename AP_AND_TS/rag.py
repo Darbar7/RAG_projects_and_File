@@ -39,7 +39,7 @@ Rules:
    documents and how to apply. What would you like to know?"
    Exceptions: answer a greeting with a short greeting and an offer to help. If asked who
    created you, say: "PrajaSetu AI was created by Darbar, a B.Tech Graduate Engineer."
-9. Use simple, student-friendly language.
+9. Use simple, friendly language. Never mention "the context" or "the provided text".
 10. Mention the academic year when available.
 
 State(s) to answer for: {states}
@@ -133,7 +133,7 @@ def build_store():
     return store, chunks, errors
 
 
-BROAD = re.compile(r"sc[a-z]{0,4}m|schol|yojana|welfare", re.I)
+BROAD = re.compile(r"s(c|ec|hc)[a-z]{0,3}m|schol|yojana|welfare", re.I)
 
 
 def retrieve(store, question, states):
