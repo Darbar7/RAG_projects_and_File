@@ -77,6 +77,16 @@ margin-top:3.5rem;padding:1.5rem 2rem 2rem;backdrop-filter:blur(6px);box-shadow:
 [data-testid="stTextInput"] input, [data-testid="stTextInput"] div[data-baseweb] {{background:{panel};color:{text};}}
 [data-testid="stTextInput"] div {{background-color:{panel} !important;color:{text};}}
 [data-testid="stTextInput"] input::placeholder {{color:{text};-webkit-text-fill-color:{text};opacity:.6;}}
+[data-testid="stPopoverBody"] :is(p, label, span, div, button),
+[data-testid="stSidebar"] :is(p, label), [data-testid="stSliderTickBar"] *,
+[data-baseweb="popover"] [role="option"], [data-baseweb="popover"] [role="option"] *,
+[data-testid="stExpander"] :is(summary, summary *, p),
+[data-testid="stHeader"] :is(button, a, span, svg) {{color:{text} !important;}}
+[data-baseweb="select"] > div, [data-baseweb="select"] > div *, [data-testid="stSelectbox"] input,
+[data-testid="stSelectbox"] div[role="group"], [data-baseweb="popover"] [role="listbox"],
+[role="listbox"] {{background-color:{panel} !important;color:{text} !important;}}
+[data-testid="stSelectbox"] svg, [data-testid="stHeader"] svg {{fill:{text};}}
+[data-testid="stSidebarCollapseButton"] *, [data-testid="stExpandSidebarButton"] * {{color:{text} !important;}}
 </style>""", unsafe_allow_html=True)
 
 
