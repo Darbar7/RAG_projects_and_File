@@ -6,4 +6,5 @@ langchain-text-splitters
 langchain-qdrant
 qdrant-client
 fastembed
-langchain-google-genai  
+langchain-google-genai
+gttsgit
