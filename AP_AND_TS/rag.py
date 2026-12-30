@@ -60,7 +60,7 @@ class DenseEmbeddings(Embeddings):
         self.model = TextEmbedding(model_name="sentence-transformers/all-MiniLM-L6-v2")
 
     def embed_documents(self, texts):
-        return [vector.tolist() for vector in self.model.embed(texts)]
+        return [vector.tolist() for vector in self.model.embed(texts, batch_size=16)]
 
     def embed_query(self, text):
         return self.embed_documents([text])[0]
